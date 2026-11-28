@@ -144,6 +144,7 @@ router.post('/initiate', authenticate, requireLevel(1), async (req, res) => {
       where: { id: membreId },
       select: {
         id: true,
+        userId: true,
         isActive: true,
         profilFinancier: true,
         phone: true,
@@ -281,6 +282,17 @@ router.post('/initiate', authenticate, requireLevel(1), async (req, res) => {
 
   if (!reservation.created) {
     const existing = reservation.contribution
+    if (
+      req.user!.role === 'COLLECTEUR' &&
+      existing.collecteurId !== req.user!.userId &&
+      membre.userId !== req.user!.userId
+    ) {
+      throw new AppError(
+        'PAYMENT_OWNED_BY_OTHER_COLLECTOR',
+        'Un paiement est déjà en cours pour ce membre et cette rubrique. Contactez le collecteur concerné ou un responsable.',
+        409
+      )
+    }
     const isCardReady = data.modePaiement === 'CARTE_VISA' && Boolean(existing.paymentUrl)
     const isMobileMoneyReady = data.modePaiement === 'YELII' && Boolean(existing.externalTransactionId)
 
@@ -296,11 +308,20 @@ router.post('/initiate', authenticate, requireLevel(1), async (req, res) => {
       })
     }
 
-    throw new AppError(
-      'PAYMENT_INITIALIZATION_IN_PROGRESS',
-      'L’initialisation de ce paiement est déjà en cours. Vérifiez son statut dans quelques instants.',
-      409
-    )
+    return res.status(409).json({
+      success: false,
+      error: {
+        code: 'PAYMENT_INITIALIZATION_IN_PROGRESS',
+        message: 'L’initialisation de ce paiement est déjà en cours. Vérifiez son statut dans quelques instants.',
+      },
+      // Fournit au client l’identifiant de la réservation existante afin qu’il
+      // puisse consulter son statut sans créer une seconde tentative de débit.
+      data: {
+        contributionId: existing.id,
+        status: existing.paymentStatus,
+        paymentStatus: existing.paymentStatus,
+      },
+    })
   }
 
   const contribution = reservation.contribution
@@ -356,7 +377,14 @@ router.post('/initiate', authenticate, requireLevel(1), async (req, res) => {
           data: { paymentStatus: 'PROCESSING', statut: 'EN_ATTENTE_CONFIRMATION' },
         })
       } else {
-        await prisma.contribution.update({ where: { id: contribution.id }, data: { paymentStatus: 'FAILED' } })
+        await prisma.contribution.update({
+          where: { id: contribution.id },
+          data: {
+            paymentStatus: 'FAILED',
+            statut: 'ANNULE',
+            litigeMotif: 'Paiement Mobile Money refusé ou rejeté par le prestataire.',
+          },
+        })
       }
       throw yeliiInitializationError(payment.code)
     }
@@ -667,10 +695,23 @@ router.get('/status/:id', authenticate, requireLevel(1), async (req, res) => {
         { externalTransactionId: id },
       ],
     },
-    select: CONTRIBUTION_SYNC_SELECT,
+    select: {
+      ...CONTRIBUTION_SYNC_SELECT,
+      collecteurId: true,
+      membre: { select: { userId: true } },
+    },
   })
 
   if (!contribution) throw new AppError('NOT_FOUND', 'Contribution introuvable', 404)
+
+  // Un collecteur ne peut suivre que ses propres collectes ou ses contributions.
+  if (
+    req.user!.role === 'COLLECTEUR' &&
+    contribution.collecteurId !== req.user!.userId &&
+    contribution.membre?.userId !== req.user!.userId
+  ) {
+    throw new AppError('INSUFFICIENT_PERMISSIONS', 'Vous ne pouvez consulter que vos propres collectes', 403)
+  }
 
   // MEMBRE : uniquement le suivi de son propre paiement.
   if (req.user!.role === 'MEMBRE') {

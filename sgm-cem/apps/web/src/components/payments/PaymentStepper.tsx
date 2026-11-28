@@ -1,5 +1,5 @@
 'use client'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Button as AntButton, Form, Input, Modal, Progress, Result, Steps } from 'antd'
 import { motion } from 'framer-motion'
@@ -12,13 +12,13 @@ import { cn, formatAmount } from '@/lib/utils'
 import { ReceiptSuccessContent } from '@/components/contributions/ReceiptSuccessModal'
 import { SearchableSelect } from '@/components/ui/SearchableSelect'
 import { extractDeclareErrorMessage, useDeclareCashContribution } from '@/hooks/useDeclareCashContribution'
-import { calculateAmountWithCommission, YELII_COMMISSION_RATE } from '@sgm-cem/shared'
+import { calculateAmountWithCommission } from '@sgm-cem/shared'
 import { PaymentMethodSelector, OperatorSelector, type PayMode, type MobileOperator } from './PaymentMethodSelector'
 import { PendingScreen, USSD_TIMEOUT } from './PendingScreen'
 import { AllocationEditor, type PaymentAllocation } from './AllocationEditor'
 import type { Membre, Rubrique } from '@/types'
 
-type PayStatus = 'idle' | 'submitting' | 'waiting' | 'redirected' | 'confirmed' | 'declared' | 'failed' | 'timeout'
+type PayStatus = 'idle' | 'submitting' | 'waiting' | 'redirected' | 'confirmed' | 'declared' | 'failed' | 'partial' | 'timeout' | 'disputed'
 
 interface PaymentConfig {
   yeliiCommissionRate: number
@@ -63,19 +63,24 @@ export function PaymentStepper({ membres, rubriques, onClose, selfService, initi
   // Taux de commission EFFECTIF servi par l'API (panneau développeur —
   // clé YELII_COMMISSION_RATE en base). Le taux compilé n'est qu'un fallback :
   // il peut être périmé si le développeur l'a changé sans redéploiement.
-  const { data: paymentConfig } = useQuery({
+  const { data: paymentConfig, isError: configError, refetch: refetchConfig } = useQuery({
     queryKey: ['payments-config'],
-    queryFn: async () => (await api.get('/payments/config')).data.data as PaymentConfig,
+    queryFn: async () => (await api.get('/payments/config', { timeout: 10_000 })).data.data as PaymentConfig,
     staleTime: 60_000,
   })
-  const commissionRate = paymentConfig?.yeliiCommissionRate ?? YELII_COMMISSION_RATE
+  const configValid = isPaymentConfigValid(paymentConfig) && !configError
+  const commissionRate = configValid ? paymentConfig.yeliiCommissionRate : 0
+  const submitLock = useRef(false)
+  const intent = useRef<{ signature: string; key: string } | null>(null)
+  const blockedSignature = useRef<string | null>(null)
   const disabledModes = useMemo<PayMode[]>(() => {
+    if (!configValid) return ['MOBILE_MONEY', 'CARTE_VISA', 'ESPECES']
     const modes: PayMode[] = []
     if (paymentConfig?.mobileMoneyEnabled === false) modes.push('MOBILE_MONEY')
     if (paymentConfig?.cardEnabled === false) modes.push('CARTE_VISA')
     if (paymentConfig?.cashEnabled === false) modes.push('ESPECES')
     return modes
-  }, [paymentConfig])
+  }, [paymentConfig, configValid])
 
   // Navigation
   const [step, setStep] = useState(0)
@@ -106,6 +111,7 @@ export function PaymentStepper({ membres, rubriques, onClose, selfService, initi
   const [batchId, setBatchId] = useState<string | null>(null)
   const [batchContributionIds, setBatchContributionIds] = useState<string[]>([])
   const [cinetpayUrl, setCinetpayUrl] = useState<string | null>(null)
+  const [confirmedIds, setConfirmedIds] = useState<string[]>([])
   const [receiptUrl, setReceiptUrl] = useState<string | null>(null)
   const [failReason, setFailReason] = useState('')
   const [countdown, setCountdown] = useState(USSD_TIMEOUT)
@@ -167,79 +173,92 @@ export function PaymentStepper({ membres, rubriques, onClose, selfService, initi
     [isMobileMoney, paymentAmount, commissionRate]
   )
 
-  // ── Countdown USSD (5 minutes) ────────────────────────────────────────────
+  // Une vérification bloquée ne doit jamais prolonger indéfiniment l'attente.
   useEffect(() => {
-    if (payStatus !== 'waiting') return
-    setCountdown(USSD_TIMEOUT)
-    const timer = setInterval(() => {
-      setCountdown(c => {
-        if (c <= 1) {
-          clearInterval(timer)
-          setPayStatus('timeout')
-          return 0
-        }
-        return c - 1
-      })
-    }, 1000)
-    return () => clearInterval(timer)
-  }, [payStatus])
-
-  // ── Polling du statut (Mobile Money + CinetPay) ───────────────────────────
-  // Un lot réparti sur plusieurs rubriques partage UNE transaction fournisseur
-  // mais produit PLUSIEURS contributions à confirmer individuellement — il faut
-  // attendre que TOUTES soient dans un état terminal avant d'arrêter le polling,
-  // sinon les lignes qui ne sont pas encore synchronisées restent bloquées en
-  // attente (aucun autre appel ne les vérifie plus une fois l'intervalle arrêté).
-  const poll = useCallback(async (): Promise<boolean> => {
+    if (payStatus !== 'waiting' && payStatus !== 'redirected') return
     const identifiers = batchId ? batchContributionIds : contribId ? [contribId] : []
-    if (identifiers.length === 0) return false
-    let allTerminal = true
-    let anyConfirmed = false
-    let anyFailed = false
-    for (const identifier of identifiers) {
-      try {
-        const res = await api.get(`/payments/status/${identifier}`)
-        const data = res.data.data
-        const status = data.statut ?? data.paymentStatus ?? data.status
-        if (status === 'CONFIRME' || status === 'SUCCESS' || status === 'CONFIRMED') {
-          anyConfirmed = true
-          if (data.receiptUrl) setReceiptUrl(data.receiptUrl)
-        } else if (status === 'ANNULE' || status === 'FAILED') {
-          anyFailed = true
-        } else {
-          allTerminal = false
-        }
-      } catch {
-        allTerminal = false
+    if (!identifiers.length) return
+    const deadline = Date.now() + USSD_TIMEOUT * 1000
+    let stopped = false
+    let busy = false
+    const statusPollInterval = Math.max(5_000, identifiers.length * 1_000)
+    let lastStatusPollAt = Number.NEGATIVE_INFINITY
+    const requests = new Set<AbortController>()
+    const check = async () => {
+      if (stopped) return
+      if (Date.now() >= deadline) {
+        stopped = true
+        requests.forEach(controller => controller.abort())
+        setPayStatus('timeout')
+        return
       }
+      setCountdown(Math.max(0, Math.ceil((deadline - Date.now()) / 1000)))
+      if (busy || Date.now() - lastStatusPollAt < statusPollInterval) return
+      lastStatusPollAt = Date.now()
+      busy = true
+      const confirmed: string[] = []
+      let failed = 0
+      let disputed = 0
+      try {
+        for (const identifier of identifiers) {
+          if (stopped || Date.now() >= deadline) return
+          const controller = new AbortController()
+          requests.add(controller)
+          try {
+            const response = await api.get(`/payments/status/${identifier}`, { timeout: 10_000, signal: controller.signal })
+            if (stopped) return
+            const data = response.data.data
+            const businessStatus = data.statut ?? data.status
+            if (businessStatus === 'LITIGE') {
+              disputed += 1
+            } else if (businessStatus === 'ANNULE') {
+              failed += 1
+            } else if (businessStatus === 'CONFIRME') {
+              confirmed.push(identifier)
+              if (data.receiptUrl) setReceiptUrl(data.receiptUrl)
+            } else if ((!businessStatus || businessStatus === 'EN_ATTENTE_CONFIRMATION') && (['SUCCESS', 'CONFIRMED'].includes(data.paymentStatus) || ['SUCCESS', 'CONFIRMED'].includes(data.status))) {
+              confirmed.push(identifier)
+              if (data.receiptUrl) setReceiptUrl(data.receiptUrl)
+            } else if ((!businessStatus || businessStatus === 'EN_ATTENTE_CONFIRMATION') && (data.paymentStatus === 'FAILED' || data.status === 'FAILED')) {
+              failed += 1
+            }
+          } catch { /* L'historique reste la référence en cas de réseau indisponible. */ }
+          finally { requests.delete(controller) }
+        }
+        if (!stopped && confirmed.length + failed + disputed === identifiers.length) {
+          stopped = true
+          setConfirmedIds(confirmed)
+          setPayStatus(disputed ? 'disputed' : confirmed.length === identifiers.length ? 'confirmed' : confirmed.length ? 'partial' : 'failed')
+          await queryClient.invalidateQueries({ queryKey: ['contributions'] })
+          await queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] })
+        }
+      } finally { busy = false }
     }
-    if (!allTerminal) return false
-    if (anyConfirmed) {
-      setPayStatus('confirmed')
-      await queryClient.invalidateQueries({ queryKey: ['contributions'] })
-      await queryClient.invalidateQueries({ queryKey: ['dashboard-stats'] })
-    } else if (anyFailed) {
-      setPayStatus('failed')
+    void check()
+    const timer = setInterval(() => { void check() }, 1000)
+    return () => {
+      stopped = true
+      clearInterval(timer)
+      requests.forEach(controller => controller.abort())
     }
-    return true
-  }, [batchId, batchContributionIds, contribId, queryClient])
-
-  useEffect(() => {
-    if ((payStatus !== 'waiting' && payStatus !== 'redirected') || (!contribId && !batchId)) return
-    const iv = setInterval(async () => {
-      const done = await poll()
-      if (done) clearInterval(iv)
-    }, 5000)
-    return () => clearInterval(iv)
-  }, [payStatus, contribId, poll])
+  }, [payStatus, batchId, batchContributionIds, contribId, queryClient])
 
   // ── Mutation : initier le paiement ───────────────────────────────────────
   const pay = useMutation({
-    mutationFn: async () => selfService
+    mutationFn: async () => {
+      if (!configValid) throw new Error('La configuration des paiements est indisponible. Réessayez avant de continuer.')
+      const reviewedRate = paymentConfig.yeliiCommissionRate
+      const fresh = await refetchConfig()
+      if (fresh.isError || !isPaymentConfigValid(fresh.data)) throw new Error('Impossible de vérifier la configuration. Aucun paiement n’a été lancé.')
+      const enabled = mode === 'MOBILE_MONEY' ? fresh.data.mobileMoneyEnabled : mode === 'CARTE_VISA' ? fresh.data.cardEnabled : fresh.data.cashEnabled
+      if (!enabled || (isMobileMoney && reviewedRate !== fresh.data.yeliiCommissionRate)) {
+        throw new Error('Les frais ou la configuration ont changé. Vérifiez le récapitulatif mis à jour puis confirmez de nouveau.')
+      }
+      const signature = JSON.stringify({ membreId, rubriqueId, montant, mode, operator, mobilePhone, allocationBudget, allocations })
+      if (!intent.current || intent.current.signature !== signature) intent.current = { signature, key: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `payment-${Date.now()}-${Math.random().toString(36).slice(2)}` }
+      return selfService
       ? await api.post('/payments/batches/initiate', {
-          idempotencyKey: typeof crypto !== 'undefined' && crypto.randomUUID
-            ? crypto.randomUUID()
-            : `payment-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+          idempotencyKey: intent.current.key,
           membreId,
           budgetAmount: Number(allocationBudget),
           allocations,
@@ -256,7 +275,9 @@ export function PaymentStepper({ membres, rubriques, onClose, selfService, initi
           mobileMoneyPhone: isMobileMoney ? mobilePhone : undefined,
           paymentChannel: isMobileMoney ? operator : undefined,
           customerPhone: isCard ? `+237${mobilePhone}` : undefined,
-        }),
+        })
+    },
+    onSettled: () => { submitLock.current = false },
     onSuccess: async (res) => {
       // Le backend renvoie HTTP 200 avec { success:false, error } quand
       // l'initiation échoue (Yelii injoignable, solde insuffisant, etc.).
@@ -287,13 +308,16 @@ export function PaymentStepper({ membres, rubriques, onClose, selfService, initi
       // Avancer à l'étape Résultat
       setStep(3)
 
-      if (isMobileMoney && (d.status === 'PROCESSING' || d.paymentStatus === 'PROCESSING' || d.status === 'PENDING')) {
+      if (selfService && mode === 'ESPECES') {
+        setPayStatus('declared')
+      } else if (isMobileMoney && (d.status === 'PROCESSING' || d.paymentStatus === 'PROCESSING' || d.status === 'PENDING')) {
         setPayStatus('waiting')
       } else if (mode === 'CARTE_VISA' && d.paymentUrl) {
         setCinetpayUrl(d.paymentUrl)
         window.open(d.paymentUrl, '_blank', 'noopener,noreferrer')
         setPayStatus('redirected')
       } else if (d.status === 'SUCCESS' || d.status === 'CONFIRMED' || d.paymentStatus === 'SUCCESS') {
+        setConfirmedIds(returnedContributionIds.length ? returnedContributionIds : [id])
         setPayStatus('confirmed')
         // Pas de fermeture automatique : l'utilisateur consulte le reçu
         // (Partager / Imprimer) puis ferme lui-même.
@@ -307,15 +331,28 @@ export function PaymentStepper({ membres, rubriques, onClose, selfService, initi
     },
     onError: (err: unknown) => {
       // L'API renvoie parfois error sous forme de string, parfois { message }.
-      const data = (err as { response?: { data?: { error?: unknown } } }).response?.data
+      const response = (err as { response?: { status?: number; data?: { error?: { code?: string; message?: string }; data?: { contributionId?: string } } } }).response
+      if (response?.status === 409 && response.data?.error?.code === 'PAYMENT_INITIALIZATION_IN_PROGRESS' && !response.data.data?.contributionId) {
+        blockedSignature.current = intent.current?.signature ?? null
+        setError('Un paiement est déjà en cours. Vérifiez son statut dans l’historique avant de recommencer.')
+        return
+      }
+      if (!selfService && response?.status === 409 && response.data?.error?.code === 'PAYMENT_INITIALIZATION_IN_PROGRESS' && response.data.data?.contributionId) {
+        setContribId(response.data.data.contributionId)
+        setStep(3)
+        setPayStatus('waiting')
+        return
+      }
+      const data = response?.data
       const raw = data?.error
       const msg = typeof raw === 'string' ? raw : (raw as { message?: string } | undefined)?.message
-      setError(msg ?? 'Enregistrement impossible')
+      setError(msg ?? (err instanceof Error ? err.message : 'Enregistrement impossible'))
     },
   })
 
   // ── Navigation entre étapes ───────────────────────────────────────────────
   function getModeValidationError(): string | null {
+    if (!configValid) return 'La configuration des paiements est indisponible. Réessayez avant de continuer.'
     if (modeDisabled) return 'Ce mode de paiement est temporairement indisponible'
     if (isCard && Number(montant) % 5 !== 0) {
       return 'Le montant du paiement par carte doit être un multiple de 5 FCFA'
@@ -359,7 +396,13 @@ export function PaymentStepper({ membres, rubriques, onClose, selfService, initi
     setStep(s => s + 1)
   }
 
-  function submit() {
+  async function submit() {
+    if (submitLock.current) return
+    const signature = JSON.stringify({ membreId, rubriqueId, montant, mode, operator, mobilePhone, allocationBudget, allocations })
+    if (blockedSignature.current === signature) {
+      setError('Un paiement est déjà en cours. Vérifiez son statut dans l’historique avant de recommencer.')
+      return
+    }
     setError('')
     const validationError = getModeValidationError()
     if (validationError) {
@@ -368,6 +411,19 @@ export function PaymentStepper({ membres, rubriques, onClose, selfService, initi
     }
 
     if (isCashDeclaration) {
+      submitLock.current = true
+      try {
+        const fresh = await refetchConfig()
+        if (fresh.isError || !isPaymentConfigValid(fresh.data) || !fresh.data.cashEnabled) {
+          submitLock.current = false
+          setError('Impossible de vérifier ce mode de paiement. Aucune déclaration n’a été envoyée.')
+          return
+        }
+      } catch {
+        submitLock.current = false
+        setError('Impossible de vérifier la configuration. Aucune déclaration n’a été envoyée.')
+        return
+      }
       declareCash.mutate(
         {
           rubriqueId,
@@ -381,11 +437,13 @@ export function PaymentStepper({ membres, rubriques, onClose, selfService, initi
             setPayStatus('declared')
           },
           onError: err => setError(extractDeclareErrorMessage(err)),
+          onSettled: () => { submitLock.current = false },
         }
       )
       return
     }
 
+    submitLock.current = true
     pay.mutate()
   }
 
@@ -405,7 +463,7 @@ export function PaymentStepper({ membres, rubriques, onClose, selfService, initi
     setError('')
   }
 
-  const canClose = payStatus === 'idle' || payStatus === 'confirmed' || payStatus === 'declared' || payStatus === 'failed'
+  const canClose = !pay.isPending && !declareCash.isPending && (payStatus === 'idle' || payStatus === 'confirmed' || payStatus === 'declared' || payStatus === 'failed' || payStatus === 'partial' || payStatus === 'timeout' || payStatus === 'disputed')
 
   // ── Rendu ─────────────────────────────────────────────────────────────────
   return (
@@ -423,6 +481,7 @@ export function PaymentStepper({ membres, rubriques, onClose, selfService, initi
             <AntButton
               type="text"
               icon={step === 0 ? undefined : <ArrowLeft size={14} />}
+              disabled={pay.isPending || declareCash.isPending}
               onClick={step === 0 ? onClose : goPrev}
             >
               {step === 0 ? 'Annuler' : 'Retour'}
@@ -443,7 +502,7 @@ export function PaymentStepper({ membres, rubriques, onClose, selfService, initi
             <AntButton
               type="primary"
               loading={isCashDeclaration ? declareCash.isPending : pay.isPending}
-              disabled={modeDisabled}
+              disabled={modeDisabled || pay.isPending || declareCash.isPending}
               icon={isCashDeclaration ? <CheckCircle2 size={14} /> : <CreditCard size={14} />}
               onClick={submit}
             >
@@ -454,7 +513,7 @@ export function PaymentStepper({ membres, rubriques, onClose, selfService, initi
                   : 'Payer maintenant'}
             </AntButton>
           )}
-          {step === 3 && (payStatus === 'confirmed' || payStatus === 'declared' || payStatus === 'failed' || payStatus === 'timeout') && (
+          {step === 3 && (payStatus === 'confirmed' || payStatus === 'declared' || payStatus === 'failed' || payStatus === 'partial' || payStatus === 'timeout' || payStatus === 'disputed') && (
             <AntButton type="primary" onClick={onClose}>Fermer</AntButton>
           )}
         </div>
@@ -881,7 +940,7 @@ export function PaymentStepper({ membres, rubriques, onClose, selfService, initi
                       Si vous avez validé votre PIN, le paiement sera confirmé automatiquement dans votre historique.
                     </p>
                   </div>
-                  <AntButton type="link" icon={<RefreshCw size={13} />} onClick={retry}>Réessayer</AntButton>
+                  <p className="text-sm text-amber-700">Ne relancez pas ce paiement : vérifiez son état dans l’historique.</p>
                 </div>
               )}
 
@@ -915,14 +974,15 @@ export function PaymentStepper({ membres, rubriques, onClose, selfService, initi
               )}
 
               {/* Paiement confirmé — le reçu est PRÉSENTÉ (pas envoyé automatiquement) */}
-              {payStatus === 'confirmed' && contribId && (
-                <ReceiptSuccessContent
-                  contributionId={contribId}
-                  initialReceiptUrl={receiptUrl}
-                  memberName={selectedMembre?.user.fullName}
-                  amount={paymentAmount}
-                  rubriqueLabel={selectedRubrique?.title ?? (allocations.length > 1 ? 'Paiement réparti' : rubriques.find(r => r.id === allocations[0]?.rubriqueId)?.title)}
-                />
+              {(payStatus === 'confirmed' || payStatus === 'partial') && contribId && (
+                <div className="space-y-4">
+                  {payStatus === 'partial' && <Alert type="warning" showIcon message="Paiement partiellement confirmé" description="Seuls les reçus des contributions confirmées sont disponibles. Vérifiez les autres contributions dans l’historique avant tout nouvel essai." />}
+                  {(batchId ? confirmedIds : [contribId]).map(identifier => (
+                    <div key={identifier} className="rounded-2xl bg-slate-900 p-4">
+                      <ReceiptSuccessContent contributionId={identifier} initialReceiptUrl={!batchId ? receiptUrl : undefined} memberName={selectedMembre?.user.fullName} amount={!batchId ? paymentAmount : undefined} rubriqueLabel={!batchId ? selectedRubrique?.title : undefined} />
+                    </div>
+                  ))}
+                </div>
               )}
 
               {/* Espèces self-service — déclaration en attente de double validation */}
@@ -941,6 +1001,18 @@ export function PaymentStepper({ membres, rubriques, onClose, selfService, initi
               )}
 
               {/* Paiement échoué */}
+              {payStatus === 'disputed' && (
+                <div className="py-6 text-center space-y-3">
+                  <div className="w-16 h-16 rounded-full bg-amber-50 flex items-center justify-center mx-auto">
+                    <AlertCircle size={28} className="text-amber-500" />
+                  </div>
+                  <div>
+                    <h3 className="font-semibold text-amber-700 text-xl mb-1">Paiement en litige</h3>
+                    <p className="text-sm text-gray-500">La contribution est en cours de vérification. Aucun reçu n’est disponible pour le moment.</p>
+                  </div>
+                </div>
+              )}
+
               {payStatus === 'failed' && (
                 <div className="py-6 text-center space-y-4">
                   <div className="w-16 h-16 rounded-full bg-red-50 flex items-center justify-center mx-auto">
@@ -958,6 +1030,7 @@ export function PaymentStepper({ membres, rubriques, onClose, selfService, initi
             </div>
           )}
 
+          {!configValid && step < 3 && <Alert type="warning" showIcon message="La configuration des paiements est indisponible ou invalide." action={<AntButton onClick={() => { void refetchConfig() }}>Réessayer</AntButton>} />}
           {/* Erreur de validation */}
           {error && step < 3 && (
             <Alert className="mt-3" type="error" showIcon message={error} />
@@ -977,4 +1050,8 @@ function RecapRow({ label, value, highlight }: { label: string; value: string; h
       </span>
     </div>
   )
+}
+
+function isPaymentConfigValid(config: PaymentConfig | undefined): config is PaymentConfig {
+  return Boolean(config && typeof config.mobileMoneyEnabled === 'boolean' && typeof config.cashEnabled === 'boolean' && typeof config.cardEnabled === 'boolean' && Number.isFinite(config.yeliiCommissionRate) && config.yeliiCommissionRate >= 0 && config.yeliiCommissionRate < 1)
 }

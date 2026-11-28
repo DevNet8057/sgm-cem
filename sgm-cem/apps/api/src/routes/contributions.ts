@@ -2,7 +2,7 @@ import { Router } from 'express'
 import { z } from 'zod'
 import { PrismaClient } from '@prisma/client'
 import { authenticate } from '../middleware/auth'
-import { requireLevel } from '../middleware/rbac'
+import { requireLevel, ROLE_LEVELS } from '../middleware/rbac'
 import { AppError } from '../middleware/errorHandler'
 import { getYeliiStatus, requestYelii } from '../services/payment'
 import { generateReceiptPDF, generateReceiptPdf } from '../services/receipt'
@@ -616,10 +616,34 @@ router.get('/:id/timeline', authenticate, requireLevel(2), async (req, res) => {
  * génère à la volée (auto-guérison pour les contributions confirmées avant
  * la mise en place de la génération automatique).
  */
-router.get('/:id/receipt', authenticate, requireLevel(2), async (req, res) => {
+router.get('/:id/receipt', authenticate, requireLevel(1), async (req, res) => {
   const id = String(req.params.id)
-  const contribution = await prisma.contribution.findUnique({ where: { id } })
+  const contribution = await prisma.contribution.findUnique({
+    where: { id },
+    select: {
+      id: true,
+      statut: true,
+      receiptUrl: true,
+      membreId: true,
+      collecteurId: true,
+      membre: { select: { userId: true } },
+    },
+  })
   if (!contribution) throw new AppError('NOT_FOUND', 'Contribution introuvable', 404)
+
+  const userId = req.user!.userId
+  if (req.user!.role === 'MEMBRE') {
+    if (contribution.membre?.userId !== userId) {
+      throw new AppError('ACCESS_DENIED', 'Vous ne pouvez consulter que vos propres reçus', 403)
+    }
+  } else if (req.user!.role === 'COLLECTEUR') {
+    if (contribution.collecteurId !== userId && contribution.membre?.userId !== userId) {
+      throw new AppError('ACCESS_DENIED', 'Vous ne pouvez consulter que vos reçus ou vos collectes', 403)
+    }
+  } else if ((ROLE_LEVELS[req.user!.role] ?? 0) < 2) {
+    throw new AppError('INSUFFICIENT_PERMISSIONS', 'Rôle insuffisant pour consulter ce reçu', 403)
+  }
+
   if (contribution.statut !== 'CONFIRME') {
     throw new AppError('BUSINESS_RULE', 'Le reçu est disponible uniquement pour les contributions confirmées', 400)
   }
