@@ -4,7 +4,20 @@ set -Eeuo pipefail
 umask 077
 APP_DIR=/srv/sgm-cem/sgm-cem
 REPO_DIR=/srv/sgm-cem
-ORIGIN=https://sgm-cem.16-16-63-155.sslip.io
+ORIGIN=${SGM_PUBLIC_ORIGIN:-https://sgm-cem.16-16-63-155.sslip.io}
+origin_valide() {
+  local valeur=$1 hote port octet
+  [[ $valeur =~ ^https://([^/:?#@]+)(:([0-9]+))?$ ]] || return 1
+  hote=${BASH_REMATCH[1],,}
+  port=${BASH_REMATCH[3]:-}
+  [[ -z $port || $port == 443 ]] || return 1
+  [[ $hote == 16.16.63.155 || $hote == sgm-cem.16-16-63-155.sslip.io ]] && return 0
+  [[ $hote =~ ^sgm-cem-([0-9]{1,3})-([0-9]{1,3})-([0-9]{1,3})-([0-9]{1,3})\.sslip\.io$ ]] || return 1
+  for octet in "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}" "${BASH_REMATCH[4]}"; do
+    (( 10#$octet <= 255 )) || return 1
+  done
+}
+origin_valide "$ORIGIN" || { echo 'SGM_PUBLIC_ORIGIN doit être https://16.16.63.155, l’origine sslip.io historique ou sgm-cem-<IPv4>.sslip.io, sans chemin ni identifiants, et avec le port 443 au maximum.' >&2; exit 1; }
 [[ $EUID -eq 0 ]] || { echo 'Lancer avec sudo.' >&2; exit 1; }
 cd "$APP_DIR"
 exec 9>/run/lock/sgm-cem-update.lock

@@ -10,10 +10,12 @@ import http.cookiejar
 import json
 import os
 from pathlib import Path
+import re
 import ssl
 import sys
 import time
 import urllib.error
+from urllib.parse import urlsplit
 import urllib.request
 
 
@@ -21,6 +23,42 @@ APP_DIR = Path(__file__).resolve().parents[1]
 OUTPUT_DIR = Path.home() / ".cache" / "sgm-cem-verification"
 REPORT_PATH = OUTPUT_DIR / "report.json"
 CSRF_HEADER = "x-csrf-token"
+LEGACY_HOSTS = {"16.16.63.155", "sgm-cem.16-16-63-155.sslip.io"}
+ORACLE_HOST_PATTERN = re.compile(
+    r"^sgm-cem-(\d{1,3})-(\d{1,3})-(\d{1,3})-(\d{1,3})\.sslip\.io$",
+    re.IGNORECASE,
+)
+
+
+def is_allowed_production_hostname(hostname: str) -> bool:
+    normalized = hostname.lower()
+    if normalized in LEGACY_HOSTS:
+        return True
+    match = ORACLE_HOST_PATTERN.fullmatch(normalized)
+    return match is not None and all(0 <= int(octet) <= 255 for octet in match.groups())
+
+
+class SameOriginRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """N'autorise que les redirections HTTPS vers l'origine validée."""
+
+    def __init__(self, origin: str):
+        super().__init__()
+        parsed = urlsplit(origin)
+        self.origin = (parsed.scheme.lower(), parsed.hostname.lower(), parsed.port or 443)
+
+    def redirect_request(self, request, response, code, message, headers, new_url):
+        try:
+            parsed = urlsplit(new_url)
+            target = (parsed.scheme.lower(), parsed.hostname.lower(), parsed.port or 443)
+        except (AttributeError, ValueError):
+            raise urllib.error.HTTPError(
+                new_url, code, "Redirection hors origine refusée", headers, response
+            ) from None
+        if parsed.username is not None or parsed.password is not None or target != self.origin:
+            raise urllib.error.HTTPError(
+                new_url, code, "Redirection hors origine refusée", headers, response
+            )
+        return super().redirect_request(request, response, code, message, headers, new_url)
 
 
 def read_credentials() -> dict[str, str]:
@@ -34,8 +72,29 @@ def read_credentials() -> dict[str, str]:
     for key in ("URL", "EMAIL", "PASSWORD"):
         if not values.get(key):
             raise ValueError("Fichier privé incomplet")
-    if values["URL"].rstrip("/") not in {"https://16.16.63.155", "https://sgm-cem.16-16-63-155.sslip.io"}:
-        raise ValueError("Origine différente du serveur autorisé")
+    try:
+        origin = values["URL"]
+        parsed_origin = urlsplit(origin)
+        port = parsed_origin.port
+    except ValueError:
+        raise ValueError("URL privée invalide") from None
+    if (
+        parsed_origin.scheme.lower() != "https"
+        or not parsed_origin.hostname
+        or not is_allowed_production_hostname(parsed_origin.hostname)
+        or parsed_origin.username is not None
+        or parsed_origin.password is not None
+        or parsed_origin.path not in ("", "/")
+        or parsed_origin.query
+        or parsed_origin.fragment
+        or "?" in origin
+        or "#" in origin
+        or parsed_origin.netloc.endswith(":")
+        or port not in (None, 443)
+        or any(character.isspace() or ord(character) < 32 or ord(character) == 127 for character in origin)
+    ):
+        raise ValueError("URL privée invalide")
+    values["URL"] = origin.rstrip("/")
     return values
 
 
@@ -44,6 +103,7 @@ class Verification:
         self.origin = origin.rstrip("/")
         self.jar = http.cookiejar.CookieJar()
         self.opener = urllib.request.build_opener(
+            SameOriginRedirectHandler(self.origin),
             urllib.request.HTTPCookieProcessor(self.jar),
             urllib.request.HTTPSHandler(context=ssl.create_default_context()),
         )
