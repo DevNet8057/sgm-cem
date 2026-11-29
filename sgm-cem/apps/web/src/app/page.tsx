@@ -2,7 +2,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useForm, Controller } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { z } from 'zod'
 import {
   AlertCircle, ArrowLeft, Loader2,
   Lock, Mail, Phone, RefreshCw, HelpCircle, MessageCircle, ShieldCheck,
@@ -14,6 +13,7 @@ import { useAuthStore } from '@/store/authStore'
 import { BrandMark } from '@/components/ui/BrandMark'
 import { cn } from '@/lib/utils'
 import api from '@/lib/api'
+import { emailSchema, type EmailForm } from '@/lib/auth-validation'
 
 /* ── Types Google GSI ────────────────────────────────────────────── */
 declare global {
@@ -25,12 +25,6 @@ declare global {
     } } }
   }
 }
-
-const emailSchema = z.object({
-  email:    z.string().email('Adresse email invalide'),
-  password: z.string().min(6, 'Mot de passe trop court'),
-})
-type EmailForm = z.infer<typeof emailSchema>
 
 /* ── Composant OTP 6 cases ───────────────────────────────────────── */
 function OtpInput({ value, onChange, disabled }: {

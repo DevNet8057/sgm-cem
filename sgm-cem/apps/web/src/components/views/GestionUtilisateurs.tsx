@@ -294,7 +294,7 @@ export function GestionUtilisateurs() {
       {/* Modal création */}
       <Modal open={showCreate} onClose={() => { setShowCreate(false); setError('') }}
         title="Créer un compte utilisateur"
-        description="Le compte sera créé avec un mot de passe temporaire que l'utilisateur devra changer à la première connexion.">
+        description="Sans mot de passe personnalisé, le compte reçoit le mot de passe temporaire 123, à changer à la première connexion.">
         <form onSubmit={e => { e.preventDefault(); create.mutate() }} className="space-y-3">
           <div className="grid grid-cols-2 gap-3">
             <Field label="Prénom *" value={form.firstName} onChange={v => setForm(f => ({ ...f, firstName: v }))} required />
@@ -313,7 +313,7 @@ export function GestionUtilisateurs() {
             label="Mot de passe initial (facultatif)"
             value={form.password}
             onChange={(e) => setForm(f => ({ ...f, password: e.target.value }))}
-            placeholder="Laisser vide pour générer un mot de passe individuel"
+            placeholder="Laisser vide pour utiliser le mot de passe temporaire 123"
           />
           {error && <p className="text-sm text-red-600 bg-red-50 border border-red-100 rounded-[10px] px-3 py-2">{error}</p>}
           <div className="flex justify-end gap-2 pt-2 border-t border-gray-100">
@@ -351,13 +351,13 @@ export function GestionUtilisateurs() {
       {/* Modal reset password */}
       <Modal open={resetTarget !== null} onClose={() => { setResetTarget(null); setError('') }}
         title={`Réinitialiser le mot de passe`}
-        description={`Le compte de ${resetTarget?.fullName} sera déconnecté de toutes les sessions.`}>
+        description={`Le compte de ${resetTarget?.fullName} sera déconnecté de toutes les sessions. Sans mot de passe personnalisé, le mot de passe temporaire sera 123 et devra être changé à la prochaine connexion.`}>
         <div className="space-y-4">
           <PasswordInput
             label="Nouveau mot de passe (facultatif)"
             value={resetPassword}
             onChange={(e) => setResetPassword(e.target.value)}
-            placeholder="Laisser vide pour générer un mot de passe individuel"
+            placeholder="Laisser vide pour utiliser le mot de passe temporaire 123"
           />
           <div className="flex items-start gap-2 rounded-[10px] bg-amber-50 border border-amber-200 px-3 py-2.5 text-xs text-amber-800">
             <RefreshCw size={13} className="mt-0.5 shrink-0" />

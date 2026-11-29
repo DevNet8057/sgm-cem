@@ -37,7 +37,7 @@ const otpLimiter   = rateLimit({ windowMs: 10 * 60 * 1000, max: 5, message: { su
 
 const loginSchema = z.object({
   email: z.string().email(),
-  password: z.string().min(6),
+  password: z.string().min(1, 'Le mot de passe est requis'),
 })
 
 // ── Cookie helpers ────────────────────────────────────────────────────

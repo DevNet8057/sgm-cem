@@ -81,7 +81,7 @@ export function Membres() {
   const createMembre = useMutation({
     mutationFn: async () => api.post('/membres', serializeForm(form)),
     onSuccess: async () => {
-      setAccessNotice('Un administrateur doit attribuer un mot de passe temporaire dans Gestion des utilisateurs et le transmettre au membre en privé.')
+      setAccessNotice('Le compte du membre utilise le mot de passe temporaire 123. Il devra le changer à sa première connexion.')
       await resetAndRefresh()
     },
     onError: showApiError,
@@ -95,8 +95,7 @@ export function Membres() {
     onSuccess: async (response) => {
       const count = response.data.meta?.imported ?? parsedImport.rows.length
       const noun = count === 1 ? 'compte créé' : 'comptes créés'
-      const verb = count === 1 ? 'le transmettre au membre' : 'les transmettre à chaque membre'
-      setAccessNotice(`${count} ${noun}. Un administrateur doit attribuer un mot de passe temporaire dans Gestion des utilisateurs et ${verb} en privé.`)
+      setAccessNotice(`${count} ${noun} avec le mot de passe temporaire 123. Chaque membre devra le changer à sa première connexion.`)
       await resetAndRefresh()
     },
     onError: showApiError,

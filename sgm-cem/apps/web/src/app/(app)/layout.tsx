@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Sidebar } from '@/components/layout/Sidebar'
 import { TopBar } from '@/components/layout/TopBar'
@@ -135,6 +135,7 @@ function AppLayoutInner({ children }: { children: React.ReactNode }) {
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, mustChangePassword, fetchMe, logout } = useAuthStore()
   const router = useRouter()
+  const passwordChangeSyncInProgress = useRef(false)
 
   // Zustand persist rehydrate le localStorage de façon asynchrone.
   // Sans ce flag, le premier rendu lit isAuthenticated=false (état initial)
@@ -168,6 +169,28 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       cancelled = true
     }
   }, [hydrated, isAuthenticated, fetchMe, logout, router])
+
+  useEffect(() => {
+    async function synchronizePasswordChange() {
+      if (passwordChangeSyncInProgress.current) return
+      passwordChangeSyncInProgress.current = true
+      try {
+        // /auth/me est autorisé pendant le changement et lit l'état réel en base.
+        await fetchMe()
+      } catch (err: unknown) {
+        const status = (err as { response?: { status?: number } })?.response?.status
+        if (status === 401 || status === 403) {
+          await logout()
+          router.replace('/')
+        }
+      } finally {
+        passwordChangeSyncInProgress.current = false
+      }
+    }
+
+    window.addEventListener('sgm-cem:password-change-required', synchronizePasswordChange)
+    return () => window.removeEventListener('sgm-cem:password-change-required', synchronizePasswordChange)
+  }, [fetchMe, logout, router])
 
   if (!hydrated || !isAuthenticated) return null
 
