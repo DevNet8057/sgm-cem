@@ -162,7 +162,7 @@ export async function generateFinancialReportHtml(year?: number): Promise<string
     <div class="kpis">
       <div class="kpi"><span>Membres actifs</span><strong>${stats.totalMembres}</strong></div>
       <div class="kpi gold"><span>Collecte annuelle</span><strong>${formatXAF(stats.totalCollectedYear)}</strong></div>
-      <div class="kpi"><span>Collecte du mois</span><strong>${formatXAF(stats.totalCollectedMonth)}</strong></div>
+      <div class="kpi"><span>Contributions confirmées</span><strong>${stats.totalConfirmedContributions}</strong></div>
       <div class="kpi"><span>Taux de confirmation</span><strong>${stats.globalConfirmationRate}%</strong></div>
     </div>
 
@@ -175,6 +175,7 @@ export async function generateFinancialReportHtml(year?: number): Promise<string
     <div class="section">
       <div class="section-head"><span class="dot"></span><h2>Moyens de contribution</h2></div>
       <div class="section-body">
+        <p style="font-size:10px;color:#64748B;margin-bottom:8px;">Pourcentages calculés sur le nombre de contributions confirmées ; les montants correspondants sont affichés séparément.</p>
         ${paymentBars || '<p style="color:#94A3B8;">Aucune donnée</p>'}
       </div>
     </div>
