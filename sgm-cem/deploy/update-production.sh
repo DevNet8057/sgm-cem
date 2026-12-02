@@ -6,18 +6,22 @@ APP_DIR=/srv/sgm-cem/sgm-cem
 REPO_DIR=/srv/sgm-cem
 ORIGIN=${SGM_PUBLIC_ORIGIN:-https://sgm-cem.16-16-63-155.sslip.io}
 origin_valide() {
-  local valeur=$1 hote port octet
+  local valeur=$1 hote port
+  local octet_pattern='(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])'
+  local host_pattern="^sgm-cem[.-]${octet_pattern}-${octet_pattern}-${octet_pattern}-${octet_pattern}\.sslip\.io$"
   [[ $valeur =~ ^https://([^/:?#@]+)(:([0-9]+))?$ ]] || return 1
   hote=${BASH_REMATCH[1],,}
   port=${BASH_REMATCH[3]:-}
   [[ -z $port || $port == 443 ]] || return 1
   [[ $hote == 16.16.63.155 || $hote == sgm-cem.16-16-63-155.sslip.io ]] && return 0
-  [[ $hote =~ ^sgm-cem-([0-9]{1,3})-([0-9]{1,3})-([0-9]{1,3})-([0-9]{1,3})\.sslip\.io$ ]] || return 1
-  for octet in "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}" "${BASH_REMATCH[4]}"; do
-    (( 10#$octet <= 255 )) || return 1
-  done
+  [[ $hote =~ $host_pattern ]]
 }
-origin_valide "$ORIGIN" || { echo 'SGM_PUBLIC_ORIGIN doit être https://16.16.63.155, l’origine sslip.io historique ou sgm-cem-<IPv4>.sslip.io, sans chemin ni identifiants, et avec le port 443 au maximum.' >&2; exit 1; }
+origin_valide "$ORIGIN" || { echo 'SGM_PUBLIC_ORIGIN doit être une origine HTTPS valide: 16.16.63.155, l’hôte sslip.io historique, ou sgm-cem.<IPv4-hyphenée>.sslip.io / sgm-cem-<IPv4-hyphenée>.sslip.io; sans chemin ni identifiants, avec port 443 au maximum.' >&2; exit 1; }
+if [[ ${1:-} == --verifier-origine ]]; then
+  [[ $# -eq 1 ]] || { echo 'Usage : update-production.sh --verifier-origine' >&2; exit 1; }
+  printf 'Origine autorisée : %s\n' "$ORIGIN"
+  exit 0
+fi
 [[ $EUID -eq 0 ]] || { echo 'Lancer avec sudo.' >&2; exit 1; }
 cd "$APP_DIR"
 exec 9>/run/lock/sgm-cem-update.lock
@@ -30,7 +34,7 @@ if [[ ${1:-} == --etat ]]; then
   [[ ! -f .deployment-state.json ]] || cat .deployment-state.json
   exit 0
 fi
-[[ $# -eq 0 || ( $# -eq 1 && $1 == --sans-build ) ]] || { echo 'Usage : update-production.sh [--etat|--sans-build]' >&2; exit 1; }
+[[ $# -eq 0 || ( $# -eq 1 && $1 == --sans-build ) ]] || { echo 'Usage : update-production.sh [--etat|--sans-build|--verifier-origine]' >&2; exit 1; }
 g diff --quiet && g diff --cached --quiet || { echo 'Sources modifiées : sauvegarder et enregistrer les correctifs avant mise à jour.' >&2; exit 1; }
 [[ -z $(g ls-files --others --exclude-standard -- sgm-cem/apps sgm-cem/packages sgm-cem/deploy) ]] || { echo 'Sources non enregistrées : contrôler les fichiers avant mise à jour.' >&2; exit 1; }
 dc config --quiet

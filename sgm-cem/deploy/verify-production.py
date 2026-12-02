@@ -24,9 +24,11 @@ OUTPUT_DIR = Path.home() / ".cache" / "sgm-cem-verification"
 REPORT_PATH = OUTPUT_DIR / "report.json"
 CSRF_HEADER = "x-csrf-token"
 LEGACY_HOSTS = {"16.16.63.155", "sgm-cem.16-16-63-155.sslip.io"}
-ORACLE_HOST_PATTERN = re.compile(
-    r"^sgm-cem-(\d{1,3})-(\d{1,3})-(\d{1,3})-(\d{1,3})\.sslip\.io$",
-    re.IGNORECASE,
+IPV4_OCTET_PATTERN = r"(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])"
+SSLIP_HOST_PATTERN = re.compile(
+    rf"^sgm-cem[.-]({IPV4_OCTET_PATTERN})-({IPV4_OCTET_PATTERN})-"
+    rf"({IPV4_OCTET_PATTERN})-({IPV4_OCTET_PATTERN})\.sslip\.io$",
+    re.ASCII,
 )
 
 
@@ -34,8 +36,7 @@ def is_allowed_production_hostname(hostname: str) -> bool:
     normalized = hostname.lower()
     if normalized in LEGACY_HOSTS:
         return True
-    match = ORACLE_HOST_PATTERN.fullmatch(normalized)
-    return match is not None and all(0 <= int(octet) <= 255 for octet in match.groups())
+    return SSLIP_HOST_PATTERN.fullmatch(normalized) is not None
 
 
 class SameOriginRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -44,12 +45,14 @@ class SameOriginRedirectHandler(urllib.request.HTTPRedirectHandler):
     def __init__(self, origin: str):
         super().__init__()
         parsed = urlsplit(origin)
-        self.origin = (parsed.scheme.lower(), parsed.hostname.lower(), parsed.port or 443)
+        port = parsed.port if parsed.port is not None else 443
+        self.origin = (parsed.scheme.lower(), parsed.hostname.lower(), port)
 
     def redirect_request(self, request, response, code, message, headers, new_url):
         try:
             parsed = urlsplit(new_url)
-            target = (parsed.scheme.lower(), parsed.hostname.lower(), parsed.port or 443)
+            port = parsed.port if parsed.port is not None else 443
+            target = (parsed.scheme.lower(), parsed.hostname.lower(), port)
         except (AttributeError, ValueError):
             raise urllib.error.HTTPError(
                 new_url, code, "Redirection hors origine refusée", headers, response
