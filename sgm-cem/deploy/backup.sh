@@ -9,6 +9,15 @@ fi
 
 APP_DIR=/srv/sgm-cem/sgm-cem
 BACKUP_ROOT=/var/backups/sgm-cem
+NGINX_SITE=/etc/nginx/sites-enabled/sgm-cem
+NGINX_CONFIG=$(readlink -e -- "$NGINX_SITE") || {
+  echo 'Configuration Nginx active introuvable ou lien symbolique invalide.' >&2
+  exit 1
+}
+if [[ ! -f $NGINX_CONFIG || ! -r $NGINX_CONFIG ]]; then
+  echo 'Configuration Nginx active illisible.' >&2
+  exit 1
+fi
 install -d -m 700 "$BACKUP_ROOT"
 exec 9>"$BACKUP_ROOT/.backup.lock"
 flock -n 9 || { echo 'Une sauvegarde est déjà en cours.'; exit 0; }
@@ -30,7 +39,7 @@ if [[ -f .database-access.env.local ]]; then
   install -m 600 .database-access.env.local "$pending/database-access.env.local"
 fi
 install -m 600 docker-compose.prod.yml "$pending/docker-compose.prod.yml"
-install -m 600 deploy/nginx.conf "$pending/nginx.conf"
+install -m 600 "$NGINX_CONFIG" "$pending/nginx.conf"
 tar -czf "$pending/deployment-files.tar.gz" deploy
 GIT_OPTIONAL_LOCKS=0 git -c safe.directory=/srv/sgm-cem -C /srv/sgm-cem rev-parse HEAD > "$pending/source-commit.txt"
 GIT_OPTIONAL_LOCKS=0 git -c safe.directory=/srv/sgm-cem -C /srv/sgm-cem diff --binary > "$pending/deployment-changes.patch"
@@ -38,7 +47,7 @@ GIT_OPTIONAL_LOCKS=0 git -c safe.directory=/srv/sgm-cem -C /srv/sgm-cem ls-files
 tar -C /srv/sgm-cem --null -T "$pending/untracked-app-files.list" -czf "$pending/untracked-app-files.tar.gz"
 "${compose[@]}" images --format json > "$pending/images.json"
 (cd "$pending" && {
-  sha256sum postgres.dump uploads.tar.gz production.env deployment-files.tar.gz deployment-changes.patch untracked-app-files.tar.gz
+  sha256sum postgres.dump uploads.tar.gz production.env nginx.conf deployment-files.tar.gz deployment-changes.patch untracked-app-files.tar.gz
   if [[ -f database-access.env.local ]]; then sha256sum database-access.env.local; fi
 } > SHA256SUMS)
 
