@@ -42,6 +42,7 @@ const stats = {
   totalMembres: 1,
   totalCollectedYear: 5000,
   totalCollectedMonth: 5000,
+  totalConfirmedContributions: 17,
   globalConfirmationRate: 100,
   mostUsedPaymentMode: { modePaiement: 'ESPECES' },
   topContributor: { fullName: 'Membre Test', total: 5000 },
@@ -73,6 +74,9 @@ describe('génération du rapport financier PDF', () => {
     const html = await generateFinancialReportHtml(2026)
     expect(html).not.toMatch(/(?:href|src)=["']https?:\/\//i)
     expect(html).not.toMatch(/@import\s+url\s*\(/i)
+    expect(html).toContain('<span>Contributions confirmées</span><strong>17</strong>')
+    expect(html).not.toContain('Collecte du mois')
+    expect(html).toContain('Pourcentages calculés sur le nombre de contributions confirmées')
 
     const result = await generateFinancialReportPdf(2026)
 
