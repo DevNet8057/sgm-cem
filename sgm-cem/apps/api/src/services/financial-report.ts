@@ -1,9 +1,11 @@
 import puppeteer from 'puppeteer'
 import { PrismaClient } from '@prisma/client'
 import { computeDashboardStats } from '../routes/stats'
+import { AppError } from '../middleware/errorHandler'
 import { formatXAF, formatDateTime, getLogoDataUri, renderDocFooter } from './pdf-branding'
 
 const prisma = new PrismaClient()
+let financialReportPdfInProgress = false
 
 const MODE_LABELS: Record<string, string> = {
   ESPECES: 'Espèces', MTN_MOMO: 'MTN MoMo', ORANGE_MONEY: 'Orange Money',
@@ -206,11 +208,46 @@ export async function generateFinancialReportHtml(year?: number): Promise<string
 }
 
 export async function generateFinancialReportPdf(year?: number): Promise<Buffer> {
-  const html = await generateFinancialReportHtml(year)
-  const browser = await puppeteer.launch({ headless: true, args: ['--no-sandbox', '--disable-setuid-sandbox'] })
-  const page = await browser.newPage()
-  await page.setContent(html, { waitUntil: 'networkidle0' })
-  const pdf = await page.pdf({ format: 'A4', printBackground: true, margin: { top: '0mm', bottom: '10mm', left: '0mm', right: '0mm' } })
-  await browser.close()
-  return Buffer.from(pdf)
+  if (financialReportPdfInProgress) {
+    throw new AppError('PDF_RENDER_BUSY', 'Un rapport financier est déjà en cours de génération. Réessayez dans un instant.', 503)
+  }
+
+  financialReportPdfInProgress = true
+  let browser: Awaited<ReturnType<typeof puppeteer.launch>> | undefined
+  let page: Awaited<ReturnType<NonNullable<typeof browser>['newPage']>> | undefined
+
+  try {
+    const html = await generateFinancialReportHtml(year)
+    browser = await puppeteer.launch({
+      headless: true,
+      args: ['--no-sandbox', '--disable-setuid-sandbox'],
+      timeout: 20_000,
+      protocolTimeout: 20_000,
+    })
+    page = await browser.newPage()
+    await page.setContent(html, { waitUntil: 'domcontentloaded', timeout: 15_000 })
+    const pdf = await page.pdf({
+      format: 'A4',
+      printBackground: true,
+      margin: { top: '0mm', bottom: '10mm', left: '0mm', right: '0mm' },
+      timeout: 20_000,
+    })
+    return Buffer.from(pdf)
+  } finally {
+    if (page) {
+      try {
+        await page.close()
+      } catch {
+        // La fermeture du navigateur ci-dessous reste prioritaire.
+      }
+    }
+    if (browser) {
+      try {
+        await browser.close()
+      } catch {
+        // Préserve l'erreur de génération ou le PDF déjà produit.
+      }
+    }
+    financialReportPdfInProgress = false
+  }
 }
