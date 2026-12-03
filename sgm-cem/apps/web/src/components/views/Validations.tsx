@@ -1,5 +1,5 @@
 'use client'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, CheckCircle2, Clock, CreditCard, MessageSquare, Paperclip } from 'lucide-react'
 import api from '@/lib/api'
@@ -105,6 +105,14 @@ export function Validations() {
   const total = validations.reduce((sum, c) => sum + c.montant, 0)
   const highlightedId = useFocusHighlight(validations.map(c => c.id))
 
+  useEffect(() => {
+    if (!highlightedId) return
+    const matchingElements = Array.from(document.querySelectorAll<HTMLElement>('[data-focus-id]'))
+      .filter(element => element.dataset.focusId === highlightedId)
+    const visibleElement = matchingElements.find(element => element.getClientRects().length > 0)
+    visibleElement?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }, [highlightedId])
+
   return (
     <div className="p-4 md:p-6 pb-20 lg:pb-6 animate-page-enter">
       {/* Header */}
@@ -138,16 +146,122 @@ export function Validations() {
         </div>
       )}
 
-      {/* Table */}
-      <div className="bg-white rounded-[18px] border border-gray-100 overflow-hidden shadow-[0_2px_12px_rgba(15,74,15,0.06)]">
-        <div className="px-5 py-4 flex items-center justify-between"
+      {/* Validations */}
+      <div className="min-w-0 bg-white rounded-[18px] border border-gray-100 overflow-hidden shadow-[0_2px_12px_rgba(15,74,15,0.06)]">
+        <div className="px-4 sm:px-5 py-4 flex flex-wrap items-center justify-between gap-2"
           style={{ background: 'linear-gradient(135deg, #0F4A0F, #1A6B1A)' }}>
           <h3 className="font-display font-semibold text-white text-sm">Paiements à vérifier</h3>
-          <span className="text-white/60 text-xs bg-white/10 px-2.5 py-1 rounded-full">Confirmation manuelle</span>
+          <span className="text-white/80 text-xs bg-white/10 px-2.5 py-1 rounded-full">Validation et suivi</span>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm table-mobile-cards">
+        <div className="sm:hidden min-w-0 space-y-3 p-3">
+          {isLoading ? (
+            Array.from({ length: 5 }).map((_, i) => (
+              <div key={i} className="min-w-0 animate-pulse rounded-xl border border-gray-100 p-4 space-y-3">
+                <div className="h-4 w-2/3 rounded bg-gray-100" />
+                <div className="h-3 w-full rounded bg-gray-100" />
+                <div className="h-3 w-1/2 rounded bg-gray-100" />
+              </div>
+            ))
+          ) : validations.length === 0 ? (
+            <EmptyState
+              icon={CheckCircle2}
+              title="Tout est validé"
+              description="Aucun paiement en attente de confirmation pour le moment."
+            />
+          ) : (
+            validations.map(c => {
+              const isGatewayPayment = ['MTN_MOMO', 'ORANGE_MONEY', 'YELII', 'CARTE_VISA'].includes(c.modePaiement)
+              return (
+                <article
+                  key={c.id}
+                  data-focus-id={c.id}
+                  className={cn(
+                    'min-w-0 rounded-xl border border-gray-100 p-4 space-y-3',
+                    highlightedId === c.id && 'bg-[#FFFBEB] ring-2 ring-inset ring-[#F5C400]'
+                  )}
+                >
+                  <div className="flex min-w-0 items-start justify-between gap-3">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <Avatar name={c.membre?.user.fullName ?? '—'} size="sm" />
+                      <p className="min-w-0 break-words font-medium text-gray-800">{c.membre?.user.fullName ?? '-'}</p>
+                    </div>
+                    <p className="shrink-0 text-right font-mono font-bold text-[#1A6B1A]">{formatAmount(c.montant)}</p>
+                  </div>
+
+                  <dl className="grid min-w-0 grid-cols-1 gap-2 text-sm">
+                    <div className="min-w-0">
+                      <dt className="text-xs text-gray-500">Rubrique</dt>
+                      <dd className="min-w-0 break-words text-gray-800">
+                        <span className="font-mono font-semibold">{c.rubrique?.code ?? '—'}</span>
+                        {c.rubrique?.title && <span className="block text-xs text-gray-500">{c.rubrique.title}</span>}
+                      </dd>
+                    </div>
+                    <div className="grid min-w-0 grid-cols-2 gap-3">
+                      <div className="min-w-0">
+                        <dt className="text-xs text-gray-500">Mode</dt>
+                        <dd className="break-words text-gray-800">{MODE_PAIEMENT_LABELS[c.modePaiement]}</dd>
+                      </div>
+                      <div className="min-w-0">
+                        <dt className="text-xs text-gray-500">Collecteur</dt>
+                        <dd className="break-words text-gray-800">{c.collecteur?.fullName ?? '—'}</dd>
+                      </div>
+                    </div>
+                    <div className="min-w-0">
+                      <dt className="text-xs text-gray-500">Date</dt>
+                      <dd className="break-words text-gray-600">{formatDateTime(c.createdAt)}</dd>
+                    </div>
+                  </dl>
+
+                  <div className="flex min-w-0 flex-col gap-2 border-t border-gray-100 pt-3">
+                    {c.proofUrl && (
+                      <a
+                        href={c.proofUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title="Voir la preuve de paiement"
+                        className="inline-flex min-h-10 w-full items-center justify-center gap-1 rounded-[8px] border border-green-200 px-3 py-2 text-xs font-semibold text-green-700 hover:bg-green-50 transition-colors"
+                      >
+                        <Paperclip size={13} />
+                        Voir la preuve
+                      </a>
+                    )}
+                    {c.actions?.canConfirm === true ? (
+                      <Button
+                        size="sm"
+                        className="min-h-10 w-full"
+                        loading={confirm.isPending && confirm.variables === c.id}
+                        disabled={confirm.isPending}
+                        onClick={() => confirmContribution(c.id)}
+                      >
+                        <CheckCircle2 size={14} />
+                        Confirmer
+                      </Button>
+                    ) : (
+                      <p className="min-w-0 break-words rounded-lg bg-gray-50 px-3 py-2 text-center text-xs text-gray-600" role="status">
+                        {isGatewayPayment ? 'En attente du prestataire' : 'Confirmation non autorisée'}
+                      </p>
+                    )}
+                    {c.actions?.canDispute === true && (
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        className="min-h-10 w-full"
+                        onClick={() => openDisputeModal(c.id)}
+                      >
+                        <AlertTriangle size={14} />
+                        Signaler un litige
+                      </Button>
+                    )}
+                  </div>
+                </article>
+              )
+            })
+          )}
+        </div>
+
+        <div className="hidden sm:block overflow-x-auto">
+          <table className="w-full min-w-[680px] text-sm">
             <thead>
               <tr className="border-b border-gray-100 bg-gray-50/50">
                 {['Membre', 'Rubrique', 'Montant', 'Mode', 'Collecteur', 'Date', 'Action'].map(col => (
@@ -167,8 +281,10 @@ export function Validations() {
                   />
                 </td></tr>
               ) : (
-                validations.map(c => (
-                  <tr key={c.id} data-focus-id={c.id} className={cn(
+                validations.map(c => {
+                  const isGatewayPayment = ['MTN_MOMO', 'ORANGE_MONEY', 'YELII', 'CARTE_VISA'].includes(c.modePaiement)
+                  return (
+                    <tr key={c.id} data-focus-id={c.id} className={cn(
                     'border-b border-gray-50 hover:bg-[#1A6B1A]/4 transition-colors',
                     highlightedId === c.id && 'bg-[#FFFBEB] ring-2 ring-inset ring-[#F5C400]'
                   )}>
@@ -187,7 +303,7 @@ export function Validations() {
                     <td className="px-4 py-3 text-xs text-gray-500" data-label="Collecteur">{c.collecteur?.fullName ?? '-'}</td>
                     <td className="px-4 py-3 text-xs text-gray-400" data-label="Date">{formatDateTime(c.createdAt)}</td>
                     <td className="px-4 py-3" data-label="Actions">
-                      <div className="flex flex-wrap gap-2">
+                      <div className="flex min-w-[150px] flex-wrap gap-2">
                         {c.proofUrl && (
                           <a
                             href={c.proofUrl}
@@ -212,9 +328,7 @@ export function Validations() {
                           </Button>
                         ) : (
                           <span className="text-xs text-gray-500" role="status">
-                            {['MTN_MOMO', 'ORANGE_MONEY', 'YELII', 'CARTE_VISA'].includes(c.modePaiement)
-                              ? 'En attente du prestataire'
-                              : 'Confirmation non autorisée'}
+                            {isGatewayPayment ? 'En attente du prestataire' : 'Confirmation non autorisée'}
                           </span>
                         )}
                         {c.actions?.canDispute === true && (
@@ -229,8 +343,9 @@ export function Validations() {
                         )}
                       </div>
                     </td>
-                  </tr>
-                ))
+                    </tr>
+                  )
+                })
               )}
             </tbody>
           </table>
