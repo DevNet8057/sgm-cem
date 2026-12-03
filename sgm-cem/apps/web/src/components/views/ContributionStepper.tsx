@@ -564,7 +564,11 @@ export function ContributionStepper({ membres, rubriques, onClose, onSuccess }: 
               <div className="grid grid-cols-2 gap-3">
                 {/* MTN MoMo */}
                 <button type="button"
-                  onClick={() => { setMobileChannel('MTN'); setModePaiement('MTN_MOMO') }}
+                  onClick={() => {
+                    if (modePaiement !== 'MTN_MOMO' || mobileChannel !== 'MTN') setError('')
+                    setMobileChannel('MTN')
+                    setModePaiement('MTN_MOMO')
+                  }}
                   disabled={disabledMobileMoney || create.isPending}
                   aria-disabled={disabledMobileMoney || create.isPending}
                   aria-pressed={isMobileMoney && mobileChannel === 'MTN'}
@@ -586,7 +590,11 @@ export function ContributionStepper({ membres, rubriques, onClose, onSuccess }: 
 
                 {/* Orange Money */}
                 <button type="button"
-                  onClick={() => { setMobileChannel('ORANGE'); setModePaiement('ORANGE_MONEY') }}
+                  onClick={() => {
+                    if (modePaiement !== 'ORANGE_MONEY' || mobileChannel !== 'ORANGE') setError('')
+                    setMobileChannel('ORANGE')
+                    setModePaiement('ORANGE_MONEY')
+                  }}
                   disabled={disabledMobileMoney || create.isPending}
                   aria-disabled={disabledMobileMoney || create.isPending}
                   aria-pressed={isMobileMoney && mobileChannel === 'ORANGE'}
@@ -608,7 +616,10 @@ export function ContributionStepper({ membres, rubriques, onClose, onSuccess }: 
 
                 {/* Carte */}
                 <button type="button"
-                  onClick={() => setModePaiement('CARTE_VISA')}
+                  onClick={() => {
+                    if (modePaiement !== 'CARTE_VISA') setError('')
+                    setModePaiement('CARTE_VISA')
+                  }}
                   disabled={disabledCard || create.isPending}
                   aria-disabled={disabledCard || create.isPending}
                   aria-pressed={modePaiement === 'CARTE_VISA'}
@@ -631,7 +642,10 @@ export function ContributionStepper({ membres, rubriques, onClose, onSuccess }: 
                 {/* Espèces */}
                 <button
                   type="button"
-                  onClick={() => setModePaiement('ESPECES')}
+                  onClick={() => {
+                    if (modePaiement !== 'ESPECES') setError('')
+                    setModePaiement('ESPECES')
+                  }}
                   disabled={disabledCash || create.isPending}
                   aria-disabled={disabledCash || create.isPending}
                   aria-pressed={modePaiement === 'ESPECES'}
@@ -952,9 +966,9 @@ function isPaymentModeEnabled(mode: ModePaiement, config: PaymentConfig): boolea
 
 function Row({ label, value, highlight }: { label: string; value: string; highlight?: boolean }) {
   return (
-    <div className="flex items-center justify-between text-sm">
-      <span className="text-gray-500">{label}</span>
-      <span className={cn('font-semibold', highlight ? 'font-mono text-[#1A6B1A] text-base' : 'text-gray-800')}>{value}</span>
+    <div className="flex min-w-0 flex-col gap-1 text-sm sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+      <span className="min-w-0 break-words text-gray-500">{label}</span>
+      <span className={cn('min-w-0 max-w-full break-words font-semibold sm:text-right', highlight ? 'font-mono text-[#1A6B1A] text-base' : 'text-gray-800')}>{value}</span>
     </div>
   )
 }

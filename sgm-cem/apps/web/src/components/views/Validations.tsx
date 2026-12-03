@@ -14,6 +14,13 @@ import { useFocusHighlight } from '@/hooks/useFocusHighlight'
 import { cn } from '@/lib/utils'
 import type { Contribution } from '@/types'
 
+type ValidationContribution = Contribution & {
+  actions?: {
+    canConfirm?: boolean
+    canDispute?: boolean
+  }
+}
+
 export function Validations() {
   const queryClient = useQueryClient()
   const [disputeId, setDisputeId] = useState<string | null>(null)
@@ -28,7 +35,7 @@ export function Validations() {
     rubriqueLabel?: string
   } | null>(null)
 
-  const { data, isLoading } = useQuery<Contribution[]>({
+  const { data, isLoading } = useQuery<ValidationContribution[]>({
     queryKey: ['validations'],
     queryFn: async () => (await api.get('/contributions/validations')).data.data,
     refetchInterval: 30000,
@@ -193,23 +200,33 @@ export function Validations() {
                             Preuve
                           </a>
                         )}
-                        <Button
-                          size="sm"
-                          loading={confirm.isPending && confirm.variables === c.id}
-                          disabled={confirm.isPending}
-                          onClick={() => confirmContribution(c.id)}
-                        >
-                          <CheckCircle2 size={13} />
-                          Confirmer
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="danger"
-                          onClick={() => openDisputeModal(c.id)}
-                        >
-                          <AlertTriangle size={13} />
-                          Litige
-                        </Button>
+                        {c.actions?.canConfirm === true ? (
+                          <Button
+                            size="sm"
+                            loading={confirm.isPending && confirm.variables === c.id}
+                            disabled={confirm.isPending}
+                            onClick={() => confirmContribution(c.id)}
+                          >
+                            <CheckCircle2 size={13} />
+                            Confirmer
+                          </Button>
+                        ) : (
+                          <span className="text-xs text-gray-500" role="status">
+                            {['MTN_MOMO', 'ORANGE_MONEY', 'YELII', 'CARTE_VISA'].includes(c.modePaiement)
+                              ? 'En attente du prestataire'
+                              : 'Confirmation non autorisée'}
+                          </span>
+                        )}
+                        {c.actions?.canDispute === true && (
+                          <Button
+                            size="sm"
+                            variant="danger"
+                            onClick={() => openDisputeModal(c.id)}
+                          >
+                            <AlertTriangle size={13} />
+                            Litige
+                          </Button>
+                        )}
                       </div>
                     </td>
                   </tr>
