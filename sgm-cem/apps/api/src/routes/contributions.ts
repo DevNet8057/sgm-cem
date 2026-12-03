@@ -10,6 +10,8 @@ import { getFileStream } from '../services/storage'
 import { getConfig } from '../services/config.service'
 import { notifyCollecteurNewContribution } from '../services/notification'
 import { calculateRemainingBalance } from '@sgm-cem/shared'
+import { assertContributionAction, getContributionActions, getContributionScope, isManualContribution } from '../services/contribution-access.service'
+import { audit } from '../services/audit.service'
 
 const router = Router()
 const prisma = new PrismaClient()
@@ -83,11 +85,11 @@ router.get('/', authenticate, requireLevel(2), async (req, res) => {
 })
 
 router.get('/validations', authenticate, requireLevel(2), async (req, res) => {
-  const isCollecteur = req.user!.role === 'COLLECTEUR'
+  const actor = { userId: req.user!.userId, role: req.user!.role }
   const contributions = await prisma.contribution.findMany({
     where: {
       statut: 'EN_ATTENTE_CONFIRMATION',
-      ...(isCollecteur && { collecteurId: req.user!.userId }),
+      ...getContributionScope(actor),
     },
     include: {
       membre: { include: { user: { select: { fullName: true } } } },
@@ -98,7 +100,13 @@ router.get('/validations', authenticate, requireLevel(2), async (req, res) => {
     take: 100,
   })
 
-  res.json({ success: true, data: contributions })
+  res.json({
+    success: true,
+    data: contributions.map(contribution => ({
+      ...contribution,
+      actions: getContributionActions(actor, contribution),
+    })),
+  })
 })
 
 router.get('/litiges', authenticate, requireLevel(3), async (_req, res) => {
@@ -422,32 +430,50 @@ router.patch('/:id/confirm', authenticate, requireLevel(2), async (req, res) => 
   const contribution = await prisma.contribution.findUnique({ where: { id } })
   if (!contribution) throw new AppError('NOT_FOUND', 'Contribution introuvable', 404)
   if (contribution.statut !== 'EN_ATTENTE_CONFIRMATION') {
-    throw new AppError('BUSINESS_RULE', 'Cette contribution ne peut pas etre confirmee')
+    throw new AppError('BUSINESS_RULE', 'Cette contribution ne peut pas être confirmée.', 409)
   }
-  if (req.user!.role === 'COLLECTEUR' && contribution.collecteurId !== req.user!.userId) {
-    throw new AppError('ACCESS_DENIED', 'Vous ne pouvez confirmer que vos propres remises', 403)
-  }
+  const actor = { userId: req.user!.userId, role: req.user!.role }
+  assertContributionAction(actor, contribution, 'canConfirm')
 
-  const updated = await prisma.contribution.update({
-    where: { id },
-    data: {
-      statut: 'CONFIRME',
-      paymentStatus: 'SUCCESS',
-      confirmedAt: new Date(),
-      confirmedById: req.user!.userId,
-    }
-  })
+  // Le contrôle du mode et du propriétaire est répété dans l'écriture pour
+  // qu'une requête concurrente ne puisse pas confirmer un autre type de paiement.
+  const updated = await prisma.$transaction(async tx => {
+    const { count } = await tx.contribution.updateMany({
+      where: {
+        id,
+        statut: 'EN_ATTENTE_CONFIRMATION',
+        modePaiement: contribution.modePaiement,
+        externalTransactionId: null,
+        momoTransactionId: null,
+        ...(actor.role === 'COLLECTEUR' ? { collecteurId: actor.userId } : {}),
+      },
+      data: {
+        statut: 'CONFIRME',
+        paymentStatus: 'SUCCESS',
+        confirmedAt: new Date(),
+        confirmedById: actor.userId,
+      },
+    })
+    if (count !== 1) return null
 
-  await prisma.auditLog.create({
-    data: {
-      userId: req.user!.userId,
+    const confirmed = await tx.contribution.findUnique({ where: { id } })
+    if (!confirmed) throw new AppError('NOT_FOUND', 'Contribution introuvable', 404)
+
+    await audit({
+      req,
+      userId: actor.userId,
       userName: req.user!.email,
       action: 'CONFIRM',
       entityType: 'Contribution',
-      entityId: updated.id,
-      details: { montant: updated.montant },
-    }
+      entityId: confirmed.id,
+      details: { montant: confirmed.montant },
+    }, { client: tx, strict: true })
+
+    return confirmed
   })
+  if (!updated) {
+    throw new AppError('BUSINESS_RULE', 'Cette contribution a déjà été traitée ou n’est plus confirmable.', 409)
+  }
 
   const receiptUrl = await generateReceiptPDF(updated.id)
   res.json({ success: true, data: { ...updated, receiptUrl } })
@@ -455,21 +481,44 @@ router.patch('/:id/confirm', authenticate, requireLevel(2), async (req, res) => 
 
 router.patch('/:id/litige', authenticate, requireLevel(2), async (req, res) => {
   const { motif } = z.object({ motif: z.string().min(10) }).parse(req.body)
-  const updated = await prisma.contribution.update({
-    where: { id: String(req.params.id) },
-    data: { statut: 'LITIGE', litigeMotif: motif }
-  })
+  const id = String(req.params.id)
+  const contribution = await prisma.contribution.findUnique({ where: { id } })
+  if (!contribution) throw new AppError('NOT_FOUND', 'Contribution introuvable', 404)
 
-  await prisma.auditLog.create({
-    data: {
-      userId: req.user!.userId,
+  const actor = { userId: req.user!.userId, role: req.user!.role }
+  assertContributionAction(actor, contribution, 'canDispute')
+
+  const updated = await prisma.$transaction(async tx => {
+    const { count } = await tx.contribution.updateMany({
+      where: {
+        id,
+        statut: contribution.statut,
+        transferId: null,
+        bankDepositId: null,
+        localisationFonds: { in: ['CHEZ_COLLECTEUR', 'EN_TRANSIT'] },
+      },
+      data: { statut: 'LITIGE', litigeMotif: motif },
+    })
+    if (count !== 1) return null
+
+    const disputed = await tx.contribution.findUnique({ where: { id } })
+    if (!disputed) throw new AppError('NOT_FOUND', 'Contribution introuvable', 404)
+
+    await audit({
+      req,
+      userId: actor.userId,
       userName: req.user!.email,
       action: 'REJECT',
       entityType: 'Contribution',
-      entityId: updated.id,
+      entityId: disputed.id,
       details: { motif },
-    }
+    }, { client: tx, strict: true })
+
+    return disputed
   })
+  if (!updated) {
+    throw new AppError('BUSINESS_RULE', 'Cette contribution a déjà été traitée ou n’est plus modifiable.', 409)
+  }
 
   res.json({ success: true, data: updated })
 })
@@ -485,26 +534,62 @@ router.patch('/:id/resolve-litige', authenticate, requireLevel(3), async (req, r
   if (!contribution) throw new AppError('NOT_FOUND', 'Contribution introuvable', 404)
   if (contribution.statut !== 'LITIGE') throw new AppError('BUSINESS_RULE', 'Cette contribution n est pas en litige')
 
-  const updated = await prisma.contribution.update({
-    where: { id },
-    data: {
-      statut: resolution,
-      confirmedAt: resolution === 'CONFIRME' ? new Date() : contribution.confirmedAt,
-      confirmedById: resolution === 'CONFIRME' ? req.user!.userId : contribution.confirmedById,
-      litigeMotif: note ? `${contribution.litigeMotif ?? ''}\nResolution: ${note}` : contribution.litigeMotif,
+  const actor = { userId: req.user!.userId, role: req.user!.role }
+  if (isManualContribution(contribution)) {
+    assertContributionAction(actor, contribution, 'canResolveDispute')
+  } else {
+    const hasProviderReference = Boolean(
+      contribution.externalTransactionId?.trim() || contribution.momoTransactionId?.trim()
+    )
+    const expectedPaymentStatus = resolution === 'CONFIRME' ? 'SUCCESS' : 'FAILED'
+    if (!hasProviderReference || contribution.paymentStatus !== expectedPaymentStatus) {
+      throw new AppError(
+        'BUSINESS_RULE',
+        'La résolution doit correspondre à un état terminal confirmé par le prestataire.',
+        409
+      )
     }
-  })
+  }
 
-  await prisma.auditLog.create({
-    data: {
-      userId: req.user!.userId,
+  const updated = await prisma.$transaction(async tx => {
+    const { count } = await tx.contribution.updateMany({
+      where: {
+        id,
+        statut: 'LITIGE',
+        paymentStatus: contribution.paymentStatus,
+        externalTransactionId: contribution.externalTransactionId,
+        momoTransactionId: contribution.momoTransactionId,
+        transferId: contribution.transferId,
+        bankDepositId: contribution.bankDepositId,
+        localisationFonds: contribution.localisationFonds,
+      },
+      data: {
+        statut: resolution,
+        confirmedAt: resolution === 'CONFIRME' ? new Date() : contribution.confirmedAt,
+        confirmedById: resolution === 'CONFIRME' ? actor.userId : contribution.confirmedById,
+        litigeMotif: note ? `${contribution.litigeMotif ?? ''}\nResolution: ${note}` : contribution.litigeMotif,
+      },
+    })
+    if (count !== 1) return null
+
+    const resolved = await tx.contribution.findUnique({ where: { id } })
+    if (!resolved) throw new AppError('NOT_FOUND', 'Contribution introuvable', 404)
+
+    await audit({
+      req,
+      userId: actor.userId,
       userName: req.user!.email,
       action: resolution === 'CONFIRME' ? 'APPROVE' : 'REJECT',
       entityType: 'ContributionLitige',
-      entityId: updated.id,
+      entityId: resolved.id,
       details: { resolution, note },
-    }
+    }, { client: tx, strict: true })
+
+    return resolved
   })
+  if (!updated) {
+    throw new AppError('BUSINESS_RULE', 'Ce litige a déjà été résolu ou ses données ont changé.', 409)
+  }
 
   res.json({ success: true, data: updated })
 })

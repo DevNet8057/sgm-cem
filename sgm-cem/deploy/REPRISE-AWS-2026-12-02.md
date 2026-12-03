@@ -73,3 +73,26 @@ Les sauvegardes finalisées sont dans `/var/backups/sgm-cem/`. Elles comprennent
 base, les uploads, les fichiers privés de configuration et le vhost Nginx actif,
 avec vérification d'intégrité. Une copie chiffrée doit aussi être conservée hors
 du serveur. Les rapports de recette détaillés restent privés, hors du dépôt.
+
+## Diagnostic Mobile Money du 3 décembre
+
+Un test réel effectué depuis Chrome a reproduit un rejet chez le prestataire
+amont de Yelii : création de la méthode de paiement source refusée (HTTP 401).
+La clé partenaire permet pourtant de consulter le wallet et le statut des
+transactions. Régénérer cette clé partenaire ne prouve donc pas que les accès
+du prestataire amont sont réparés.
+
+Lorsqu'une initiation est incertaine et ne fournit pas de référence, ne jamais
+annuler automatiquement la réservation à cause de son ancienneté : le fournisseur
+peut avoir reçu la demande. Pour résoudre une tentative, retrouver la transaction
+dans le tableau partenaire, rapprocher numéro, canal, montant majoré et date,
+puis vérifier son identifiant via l'endpoint officiel de statut. Toute correction
+doit être conditionnelle et auditée dans la même transaction en base.
+
+Le paiement numérique ne doit jamais être confirmé avec le bouton réservé aux
+remises manuelles. Un reçu de succès exige une confirmation vérifiée. Les preuves
+du test et les identifiants fournisseur sont conservés dans les rapports privés.
+
+Le taux de commission configuré dans l'application et celui renvoyé par le wallet
+Yelii doivent être rapprochés avant la reprise des paiements. Aucun changement de
+tarif n'est appliqué implicitement par le correctif de sécurité.

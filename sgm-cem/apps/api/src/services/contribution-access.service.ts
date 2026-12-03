@@ -15,6 +15,7 @@ export type ContributionAccessRecord = {
   collecteurId: string | null
   statut: string
   modePaiement: string
+  paymentStatus?: string | null
   externalTransactionId?: string | null
   momoTransactionId?: string | null
   transferId?: string | null
@@ -161,6 +162,8 @@ export function getContributionActions(
   const pending = record.statut === 'EN_ATTENTE_CONFIRMATION'
   const disputed = record.statut === 'LITIGE'
   const disputeFundsManageable = canManageDisputeFunds(record)
+  const providerReference = record.externalTransactionId?.trim() || record.momoTransactionId?.trim()
+  const disputePaymentEligible = manual || (record.paymentStatus === 'SUCCESS' && Boolean(providerReference))
 
   return {
     canConfirm:
@@ -170,6 +173,7 @@ export function getContributionActions(
     canRefuse: manual && pending && confirmationAllowed,
     canDispute:
       supervisor &&
+      disputePaymentEligible &&
       (pending || record.statut === 'CONFIRME') &&
       disputeFundsManageable,
     canResolveDispute:
