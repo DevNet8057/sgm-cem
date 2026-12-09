@@ -12,7 +12,8 @@ import { StatusBadge } from '@/components/ui/StatusBadge'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { ActivityCard } from '@/components/ui/ActivityCard'
 import { PaymentStepper } from '@/components/payments/PaymentStepper'
-import { useFocusHighlight } from '@/hooks/useFocusHighlight'
+import { useFocusHighlight, useNotificationTarget } from '@/hooks/useFocusHighlight'
+import { NotificationSelection } from '@/components/ui/NotificationSelection'
 import type { Contribution, Membre, RemainingBalance, Rubrique } from '@/types'
 
 export function MesContributions() {
@@ -66,10 +67,11 @@ export function MesContributions() {
     return { urgent, calm, total: items.length }
   }, [openRubriques, balances])
 
+  const targetId = useNotificationTarget('mes-contributions')
   const { data, isLoading } = useQuery({
-    queryKey: ['mes-contributions', page, montantMin, montantMax],
+    queryKey: ['mes-contributions', targetId, page, montantMin, montantMax],
     queryFn: async () => (await api.get('/contributions/me', {
-      params: {
+      params: targetId ? { id: targetId, limit: 1 } : {
         page, limit: 20,
         ...(montantMin && { montantMin }),
         ...(montantMax && { montantMax }),
@@ -81,7 +83,7 @@ export function MesContributions() {
   const pagination = data?.pagination
 
   const filtered = contributions.filter(c =>
-    !search ||
+    targetId || !search ||
     c.rubrique?.code.toLowerCase().includes(search.toLowerCase()) ||
     c.rubrique?.title.toLowerCase().includes(search.toLowerCase())
   )
@@ -100,6 +102,7 @@ export function MesContributions() {
 
   return (
     <div className="p-4 md:p-6 pb-20 lg:pb-6 animate-page-enter">
+      {targetId && <NotificationSelection loading={isLoading} found={contributions.length > 0} />}
       {/* Header */}
       <div className="relative overflow-hidden rounded-[18px] border border-[#0F4A0F]/10 bg-white mb-6">
         <div className="absolute inset-y-0 left-0 w-1.5 bg-[#1A6B1A]" />

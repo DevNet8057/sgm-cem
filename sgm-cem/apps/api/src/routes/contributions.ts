@@ -8,7 +8,7 @@ import { getYeliiStatus, requestYelii } from '../services/payment'
 import { generateReceiptPDF, generateReceiptPdf } from '../services/receipt'
 import { getFileStream } from '../services/storage'
 import { getConfig } from '../services/config.service'
-import { notifyCollecteurNewContribution } from '../services/notification'
+import { alertTresoriers, notifyCollecteurNewContribution } from '../services/notification'
 import { calculateRemainingBalance } from '@sgm-cem/shared'
 import { assertContributionAction, getContributionActions, getContributionScope, isManualContribution } from '../services/contribution-access.service'
 import { audit } from '../services/audit.service'
@@ -50,13 +50,19 @@ const declareSchema = z.object({
   { message: 'Fournissez soit rubriqueId et montant, soit allocations — jamais les deux ni aucun des deux' }
 )
 
+function contributionIdFilter(value: unknown) {
+  return z.string().min(1).max(128).optional().parse(value)
+}
+
 router.get('/', authenticate, requireLevel(2), async (req, res) => {
   const { page = '1', limit = '20', statut, rubriqueId, membreId } = req.query as Record<string, string>
   const currentPage = Math.max(1, parseInt(page, 10) || 1)
   const pageSize = Math.min(100, Math.max(1, parseInt(limit, 10) || 20))
   const skip = (currentPage - 1) * pageSize
 
+  const id = contributionIdFilter(req.query.id)
   const where = {
+    ...(id && { id, ...getContributionScope(req.user!) }),
     ...(statut && { statut: statut as never }),
     ...(rubriqueId && { rubriqueId }),
     ...(membreId && { membreId }),
@@ -86,10 +92,12 @@ router.get('/', authenticate, requireLevel(2), async (req, res) => {
 
 router.get('/validations', authenticate, requireLevel(2), async (req, res) => {
   const actor = { userId: req.user!.userId, role: req.user!.role }
+  const id = contributionIdFilter(req.query.id)
   const contributions = await prisma.contribution.findMany({
     where: {
       statut: 'EN_ATTENTE_CONFIRMATION',
       ...getContributionScope(actor),
+      ...(id && { id }),
     },
     include: {
       membre: { include: { user: { select: { fullName: true } } } },
@@ -109,9 +117,9 @@ router.get('/validations', authenticate, requireLevel(2), async (req, res) => {
   })
 })
 
-router.get('/litiges', authenticate, requireLevel(3), async (_req, res) => {
+router.get('/litiges', authenticate, requireLevel(3), async (req, res) => {
   const contributions = await prisma.contribution.findMany({
-    where: { statut: 'LITIGE' },
+    where: { statut: 'LITIGE', id: contributionIdFilter(req.query.id) },
     include: {
       membre: { include: { user: { select: { fullName: true } } } },
       rubrique: { select: { title: true, code: true } },
@@ -144,6 +152,7 @@ router.get('/me', authenticate, requireLevel(1), async (req, res) => {
 
   const where = {
     membreId: membre.id,
+    id: contributionIdFilter(req.query.id),
     ...(Object.keys(montantFilter).length > 0 && { montant: montantFilter }),
   }
 
@@ -519,6 +528,13 @@ router.patch('/:id/litige', authenticate, requireLevel(2), async (req, res) => {
   if (!updated) {
     throw new AppError('BUSINESS_RULE', 'Cette contribution a déjà été traitée ou n’est plus modifiable.', 409)
   }
+
+  void alertTresoriers(
+    'Contribution en litige',
+    'Une contribution contestée est à traiter dans Litiges.',
+    undefined,
+    { view: 'litiges', id: updated.id },
+  ).catch(error => console.error('[Notification litige]', error))
 
   res.json({ success: true, data: updated })
 })

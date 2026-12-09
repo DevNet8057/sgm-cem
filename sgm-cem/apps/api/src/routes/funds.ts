@@ -230,7 +230,8 @@ router.get('/transfers', authenticate, requireLevel(2), async (req, res) => {
   const myRole = req.user!.role
   const myUserId = req.user!.userId
 
-  const where: Record<string, unknown> = {}
+  const id = z.string().min(1).max(128).optional().parse(req.query.id)
+  const where: Record<string, unknown> = id ? { id } : {}
 
   if (myRole === 'COLLECTEUR') {
     ;(where as { OR?: Array<Record<string, string>> }).OR = [
@@ -266,6 +267,7 @@ router.get('/transfers/pending-my-approval', authenticate, requireLevel(2), asyn
     where: {
       receiverId: myUserId,
       status: 'PENDING_APPROVAL',
+      id: z.string().min(1).max(128).optional().parse(req.query.id),
     },
     include: {
       contributions: {

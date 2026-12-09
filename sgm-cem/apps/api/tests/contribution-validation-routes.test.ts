@@ -68,7 +68,7 @@ vi.mock('../src/services/receipt', () => ({ generateReceiptPDF }))
 vi.mock('../src/services/audit.service', () => ({ audit }))
 vi.mock('../src/services/storage', () => ({ getFileStream: vi.fn() }))
 vi.mock('../src/services/config.service', () => ({ getConfig: vi.fn() }))
-vi.mock('../src/services/notification', () => ({ notifyCollecteurNewContribution: vi.fn() }))
+vi.mock('../src/services/notification', () => ({ notifyCollecteurNewContribution: vi.fn(), alertTresoriers: vi.fn().mockResolvedValue(undefined) }))
 vi.mock('../src/services/payment', () => ({
   getYeliiStatus: vi.fn(),
   requestYelii: vi.fn(),
@@ -227,6 +227,17 @@ describe('Contributions API — validations manuelles', () => {
     }))
     expect(response.body.data[0].actions.canConfirm).toBe(true)
     expect(response.body.data[1].actions.canConfirm).toBe(false)
+  })
+
+  it('restreint la cible d’une notification au collecteur connecté', async () => {
+    const response = await request(app)
+      .get('/api/contributions/validations?id=cible-notification')
+      .set('x-test-user', 'COLLECTEUR:collector-test')
+
+    expect(response.status).toBe(200)
+    expect(prisma.contribution.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 'cible-notification', statut: 'EN_ATTENTE_CONFIRMATION', collecteurId: 'collector-test' },
+    }))
   })
 
   it('ne propose le litige que selon le statut confirmé côté fournisseur', async () => {

@@ -9,7 +9,9 @@ import { Button } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { SkeletonTableRow } from '@/components/ui/Skeleton'
 import { Modal } from '@/components/ui/Modal'
-import type { CollecteursResponse, Contribution, LocalisationFonds, TransferType, UserRole } from '@/types'
+import { NotificationSelection } from '@/components/ui/NotificationSelection'
+import { useNotificationTarget } from '@/hooks/useFocusHighlight'
+import type { CollecteursResponse, Contribution, FundsTransfer, LocalisationFonds, TransferType, UserRole } from '@/types'
 
 const LOCATION_LABELS: Record<string, string> = {
   CHEZ_COLLECTEUR: 'Chez collecteur',
@@ -24,6 +26,13 @@ type TransferMode = 'existing' | 'to_user'
 
 export function Collecteurs() {
   const queryClient = useQueryClient()
+  const transferId = useNotificationTarget('collecteurs')
+  const transfer = useQuery<FundsTransfer[]>({
+    queryKey: ['collecteurs', 'notification', transferId],
+    enabled: Boolean(transferId),
+    queryFn: async () => (await api.get('/funds/transfers', { params: { id: transferId } })).data.data,
+  })
+  const linkedTransfer = transfer.data?.[0]
   const [selected, setSelected] = useState<string[]>([])
   const [destination, setDestination] = useState<Extract<LocalisationFonds, 'EN_CAISSE' | 'EN_BANQUE'>>('EN_CAISSE')
   const [recipientId, setRecipientId] = useState('')
@@ -142,6 +151,23 @@ export function Collecteurs() {
   function submitClaim() {
     setError('')
     claimMutation.mutate()
+  }
+
+  if (transferId) {
+    return (
+      <div className="p-4 md:p-6">
+        <NotificationSelection loading={transfer.isLoading} found={Boolean(linkedTransfer)} />
+        {linkedTransfer && (
+          <section className="rounded-xl border border-gray-200 bg-white p-4">
+            <h2 className="text-lg font-semibold">Transfert de fonds</h2>
+            <p>{linkedTransfer.senderName} → {linkedTransfer.receiverName}</p>
+            <p>{formatAmount(linkedTransfer.totalAmount)} · {formatDateTime(linkedTransfer.createdAt)}</p>
+            {linkedTransfer.status === 'CONFIRMED' && <p>Réception confirmée</p>}
+            {linkedTransfer.refusalReason && <p>Motif du refus : {linkedTransfer.refusalReason}</p>}
+          </section>
+        )}
+      </div>
+    )
   }
 
   return (

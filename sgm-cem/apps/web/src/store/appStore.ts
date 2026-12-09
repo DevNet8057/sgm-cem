@@ -35,7 +35,7 @@ interface AppState {
 
 export const useAppStore = create<AppState>((set, get) => ({
   activeView: 'dashboard',
-  setActiveView: (v) => set({ activeView: v }),
+  setActiveView: (v) => set({ activeView: v, focusTarget: null }),
   sidebarOpen: false,
   setSidebarOpen: (v) => set({ sidebarOpen: v }),
 

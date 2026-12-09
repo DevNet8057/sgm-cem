@@ -3,7 +3,7 @@ import { useRef } from 'react'
 import { Bell, ChevronDown, LogOut, Menu as MenuIcon, UserCircle } from 'lucide-react'
 import { Badge, Button, Dropdown, Tooltip, type MenuProps } from 'antd'
 import { motion } from 'framer-motion'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import api from '@/lib/api'
 import { useAppStore } from '@/store/appStore'
 import { useAuthStore } from '@/store/authStore'
@@ -83,7 +83,8 @@ function playNotifSound() {
 }
 
 export function TopBar() {
-  const { setSidebarOpen, setActiveView, setNotifications, addToast, activeView, unreadCount } = useAppStore()
+  const queryClient = useQueryClient()
+  const { setSidebarOpen, setActiveView, setNotifications, addToast, activeView, unreadCount, navigateToNotification } = useAppStore()
   const { user, logout } = useAuthStore()
   const seenIds = useRef<Set<string>>(new Set())
   const firstLoad = useRef(true)
@@ -99,7 +100,18 @@ export function TopBar() {
       const newOnes = notifications.filter(n => !n.isRead && !seenIds.current.has(n.id))
       if (newOnes.length > 0 && !firstLoad.current) {
         newOnes.forEach(n => {
-          addToast({ title: n.title, message: n.body, variant: 'info', duration: 5000 })
+          addToast({
+            title: n.title, message: n.body, variant: 'info', duration: 7000,
+            action: n.targetView ? {
+              label: 'Ouvrir',
+              run: () => {
+                navigateToNotification(n)
+                void api.patch('/notifications/' + encodeURIComponent(n.id) + '/read')
+                  .then(() => queryClient.invalidateQueries({ queryKey: ['notifications'] }))
+                  .catch(() => undefined)
+              },
+            } : undefined,
+          })
         })
         playNotifSound()
       }

@@ -148,6 +148,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     if (!hydrated) return  // attendre la réhydratation avant toute décision de routage
 
     if (!isAuthenticated) {
+      if (new URLSearchParams(window.location.search).has('notificationView')) {
+        sessionStorage.setItem('notificationTarget', window.location.search)
+      }
       router.replace('/')
       return
     }

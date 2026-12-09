@@ -2,6 +2,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useAppStore } from '@/store/appStore'
 import { Validations } from './Validations'
 
 const { get, patch } = vi.hoisted(() => ({
@@ -10,7 +11,6 @@ const { get, patch } = vi.hoisted(() => ({
 }))
 
 vi.mock('@/lib/api', () => ({ default: { get, patch } }))
-vi.mock('@/hooks/useFocusHighlight', () => ({ useFocusHighlight: () => null }))
 vi.mock('@/components/contributions/ReceiptSuccessModal', () => ({ ReceiptSuccessModal: () => null }))
 
 function contribution(
@@ -61,7 +61,17 @@ describe('Validations — confirmation Mobile Money', () => {
     patch.mockResolvedValue({ data: { success: true, data: { receiptUrl: null } } })
   })
 
-  afterEach(() => cleanup())
+  afterEach(() => { cleanup(); useAppStore.getState().setActiveView('dashboard') })
+
+  it('charge la contribution de la notification par son identifiant exact', async () => {
+    useAppStore.getState().navigateToNotification({ targetView: 'validations', targetId: 'cash-ancien' })
+    const view = renderValidations([contribution('cash-ancien', 'ESPECES', { canConfirm: true })])
+    await waitFor(() => expect(get).toHaveBeenCalledWith('/contributions/validations', { params: { id: 'cash-ancien' } }))
+    await waitFor(() => expect(view.container.querySelector('article[data-focus-id="cash-ancien"]')).not.toBeNull())
+    const row = requireElement<HTMLElement>(view.container, 'article[data-focus-id="cash-ancien"]')
+    expect(within(row).getByRole('button', { name: /^Confirmer$/ })).not.toBeNull()
+    expect(patch).not.toHaveBeenCalled()
+  })
 
   it('ne propose Confirmer que pour une ligne autorisée par l’API', async () => {
     const view = renderValidations([

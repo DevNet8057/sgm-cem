@@ -110,7 +110,7 @@ export function Notifications() {
               <article
                 key={notification.id}
                 onClick={() => openNotification(notification)}
-                onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openNotification(notification) } }}
+                onKeyDown={e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openNotification(notification) } }}
                 role={notification.targetView ? 'button' : undefined}
                 tabIndex={notification.targetView ? 0 : undefined}
                 className={cn(
@@ -138,6 +138,7 @@ export function Notifications() {
                     </div>
                     <p className="text-sm leading-relaxed text-gray-600">{notification.body}</p>
                     <p className="mt-1.5 text-xs text-gray-400">{timeAgo(notification.createdAt)}</p>
+                    {notification.targetView && <p className="mt-2 text-xs font-semibold text-[#1A6B1A]">Ouvrir {notification.targetId ? 'l’élément' : 'la rubrique'}</p>}
                   </div>
                 </div>
 
