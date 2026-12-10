@@ -155,10 +155,7 @@ function RubriqueMembreCard({ rubrique: r, balance, highlighted, onPay }: {
 
         <Button size="sm" className="w-full py-2" onClick={() => onPay(balance?.remainingAmount && balance.remainingAmount > 0 ? balance.remainingAmount : undefined)}>
           <Wallet size={13} />
-          <span className="flex flex-col leading-tight">
-            <span>Contribuer</span>
-            <span className="text-[10px] font-normal opacity-80">Mobile Money (MTN/Orange) · Carte · Espèces</span>
-          </span>
+          <span>Contribuer</span>
         </Button>
       </div>
     </div>
