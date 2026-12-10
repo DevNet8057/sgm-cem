@@ -4,6 +4,8 @@ import { Bell, BellOff, Check, CheckCheck, Megaphone } from 'lucide-react'
 import api from '@/lib/api'
 import { cn, timeAgo } from '@/lib/utils'
 import { useAppStore } from '@/store/appStore'
+import { useAuthStore } from '@/store/authStore'
+import { resolveLegacyNotificationId, resolveNotificationRoute } from '@/lib/notificationTarget'
 import { Button } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
 import type { ApiResponse, Notification } from '@/types'
@@ -19,6 +21,7 @@ const TYPE_CONFIG: Record<string, { label: string; color: string }> = {
 export function Notifications() {
   const queryClient = useQueryClient()
   const { setNotifications, markRead, markAllRead, navigateToNotification } = useAppStore()
+  const user = useAuthStore(state => state.user)
 
   const { data = [], isLoading } = useQuery({
     queryKey: ['notifications'],
@@ -51,9 +54,20 @@ export function Notifications() {
     },
   })
 
-  function openNotification(notification: Notification) {
+  async function openNotification(notification: Notification) {
     if (!notification.isRead) readOne.mutate(notification.id)
-    if (notification.targetView) navigateToNotification(notification)
+    const route = resolveNotificationRoute(notification, user?.role)
+    if (!route) return
+    let targetId = route.id
+    if (!targetId && route.legacyFallback) {
+      try {
+        targetId = await resolveLegacyNotificationId(notification, route, (path, config) => api.get(path, config))
+      } catch {
+        // La navigation vers la file de travail reste disponible si la recherche
+        // d'un ancien dossier échoue ; l'avertissement de page le signale.
+      }
+    }
+    navigateToNotification({ targetView: route.view, targetId, legacyFallback: route.legacyFallback })
   }
 
   return (
@@ -106,17 +120,18 @@ export function Notifications() {
         <div className="space-y-2.5 stagger-children">
           {data.map((notification) => {
             const config = TYPE_CONFIG[notification.type] ?? TYPE_CONFIG.SYSTEM
+            const route = resolveNotificationRoute(notification, user?.role)
             return (
               <article
                 key={notification.id}
-                onClick={() => openNotification(notification)}
-                onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openNotification(notification) } }}
-                role={notification.targetView ? 'button' : undefined}
-                tabIndex={notification.targetView ? 0 : undefined}
+                onClick={route ? () => openNotification(notification) : undefined}
+                onKeyDown={route ? e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openNotification(notification) } } : undefined}
+                role={route ? 'button' : undefined}
+                tabIndex={route ? 0 : undefined}
                 className={cn(
                   'interactive flex flex-col gap-3 rounded-[14px] border border-gray-100 bg-white p-4 hover:shadow-cem-sm sm:flex-row sm:items-start sm:justify-between',
                   !notification.isRead ? 'bg-[#F2FFF4]' : 'hover:bg-gray-50/60',
-                  notification.targetView && 'cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#1A6B1A]/40'
+                  route && 'cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#1A6B1A]/40'
                 )}
               >
                 <div className="flex gap-3">
@@ -138,6 +153,7 @@ export function Notifications() {
                     </div>
                     <p className="text-sm leading-relaxed text-gray-600">{notification.body}</p>
                     <p className="mt-1.5 text-xs text-gray-400">{timeAgo(notification.createdAt)}</p>
+                    {route && <p className="mt-2 text-xs font-semibold text-[#1A6B1A]">{route.id ? 'Ouvrir l’élément' : 'Ouvrir le dossier associé'}</p>}
                   </div>
                 </div>
 

@@ -16,7 +16,8 @@ import { Modal } from '@/components/ui/Modal'
 import { AllocationEditor, type PaymentAllocation } from '@/components/payments/AllocationEditor'
 import { queueContribution } from '@/lib/offlineQueue'
 import { Avatar } from '@/components/ui/Avatar'
-import { useFocusHighlight } from '@/hooks/useFocusHighlight'
+import { useFocusHighlight, useNotificationTarget } from '@/hooks/useFocusHighlight'
+import { NotificationSelection } from '@/components/ui/NotificationSelection'
 import type { Contribution, Membre, ModePaiement, Rubrique } from '@/types'
 
 // getBaseURL() garantit le suffixe /api quel que soit l'environnement
@@ -72,10 +73,11 @@ export function Contributions() {
     rubriqueLabel?: string
   } | null>(null)
 
+  const targetId = useNotificationTarget('contributions')
   const { data, isLoading } = useQuery({
-    queryKey: ['contributions', page, statusFilter, modeFilter, rubriqueFilter, search],
+    queryKey: ['contributions', targetId, page, statusFilter, modeFilter, rubriqueFilter, search],
     queryFn: async () => (await api.get('/contributions', {
-      params: {
+      params: targetId ? { id: targetId, limit: 1 } : {
         page, limit: 20,
         statut: statusFilter || undefined,
         modePaiement: modeFilter || undefined,
@@ -299,6 +301,7 @@ export function Contributions() {
 
   return (
     <div className="p-4 md:p-6 pb-20 lg:pb-6 animate-page-enter">
+      {targetId && <NotificationSelection loading={isLoading} found={contributions.length > 0} />}
       {/* Header */}
       <div className="relative overflow-hidden rounded-[18px] border border-[#0F4A0F]/10 bg-white mb-6 shadow-cem-sm">
         <div className="absolute inset-y-0 left-0 w-2 bg-[#1A6B1A]" />

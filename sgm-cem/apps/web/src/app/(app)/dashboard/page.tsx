@@ -1,4 +1,5 @@
 'use client'
+import { useEffect } from 'react'
 import { useAppStore } from '@/store/appStore'
 import { useAuthStore } from '@/store/authStore'
 import { ROLE_LEVELS } from '@/lib/utils'
@@ -41,7 +42,19 @@ function AccessDenied() {
 }
 
 export default function AppPage() {
-  const { activeView } = useAppStore()
+  const { activeView, navigateToNotification } = useAppStore()
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search || sessionStorage.getItem('notificationTarget') || '')
+    const targetView = params.get('notificationView')
+    if (!targetView) return
+    sessionStorage.removeItem('notificationTarget')
+    const targetId = params.get('notificationId')
+    const legacyFallback = params.get('notificationFallback') === '1'
+    if (['contributions', 'mes-contributions', 'validations', 'litiges', 'transfer-validations', 'collecteurs', 'collectes-publiques', 'rubriques'].includes(targetView)) {
+      navigateToNotification({ targetView, targetId: targetId && targetId.length <= 128 ? targetId : undefined, legacyFallback })
+    }
+    if (window.location.search) window.history.replaceState(window.history.state, '', '/dashboard')
+  }, [navigateToNotification])
   const { user } = useAuthStore()
   const level = ROLE_LEVELS[user?.role ?? ''] ?? 1
   const isAdmin  = user?.role === 'ADMIN' || user?.role === 'DEVELOPER'
@@ -67,6 +80,7 @@ export default function AppPage() {
       case 'contributions': return <Contributions />
       case 'collecteurs':   return <Collecteurs />
       case 'validations':   return <Validations />
+      case 'transfer-validations': return <TransferValidations />
       case 'notifications': return <Notifications />
       case 'journal':       return <Journal />
       case 'mon-profil':    return <MonProfil />

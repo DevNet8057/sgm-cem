@@ -4,9 +4,10 @@ import { useAppStore } from '@/store/appStore'
 import api from '@/lib/api'
 
 export interface DeclareCashPayload {
-  rubriqueId: string
   collecteurId: string
-  montant: number
+  rubriqueId?: string
+  montant?: number
+  allocations?: Array<{ rubriqueId: string; montant: number }>
   note?: string
   periodeLabel?: string
 }
@@ -23,9 +24,10 @@ export function useDeclareCashContribution() {
   return useMutation({
     mutationFn: (payload: DeclareCashPayload) =>
       api.post('/contributions/declare', {
-        rubriqueId: payload.rubriqueId,
         collecteurId: payload.collecteurId,
-        montant: payload.montant,
+        ...(payload.allocations
+          ? { allocations: payload.allocations }
+          : { rubriqueId: payload.rubriqueId, montant: payload.montant }),
         note: payload.note || undefined,
         periodeLabel: payload.periodeLabel || undefined,
       }),

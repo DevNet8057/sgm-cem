@@ -10,12 +10,15 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { SkeletonTableRow } from '@/components/ui/Skeleton'
 import { Modal } from '@/components/ui/Modal'
 import { ReceiptSuccessModal } from '@/components/contributions/ReceiptSuccessModal'
+import { useFocusHighlight, useNotificationTarget } from '@/hooks/useFocusHighlight'
+import { NotificationSelection } from '@/components/ui/NotificationSelection'
 import type { Contribution } from '@/types'
 
 type Resolution = 'CONFIRME' | 'ANNULE'
 
 export function Litiges() {
   const queryClient = useQueryClient()
+  const targetId = useNotificationTarget('litiges')
   const [resolving, setResolving] = useState<{ id: string; resolution: Resolution } | null>(null)
   const [note, setNote] = useState('')
   const [resolveError, setResolveError] = useState('')
@@ -28,8 +31,8 @@ export function Litiges() {
   } | null>(null)
 
   const { data, isLoading } = useQuery<Contribution[]>({
-    queryKey: ['litiges'],
-    queryFn: async () => (await api.get('/contributions/litiges')).data.data,
+    queryKey: ['litiges', targetId],
+    queryFn: async () => (await api.get('/contributions/litiges', targetId ? { params: { id: targetId } } : undefined)).data.data,
     refetchInterval: 30000,
   })
 
@@ -76,9 +79,11 @@ export function Litiges() {
   }
 
   const litiges = data ?? []
+  const highlightedId = useFocusHighlight(litiges.map(c => c.id))
 
   return (
     <div className="p-4 md:p-6 pb-20 lg:pb-6 animate-page-enter">
+      {targetId && <NotificationSelection loading={isLoading} found={litiges.length > 0} />}
       {/* Header */}
       <div className="relative overflow-hidden rounded-[18px] border border-red-200/60 bg-white mb-6">
         <div className="absolute inset-y-0 left-0 w-1.5 bg-red-500" />
@@ -129,7 +134,7 @@ export function Litiges() {
                 </td></tr>
               ) : (
                 litiges.map(c => (
-                  <tr key={c.id} className="border-b border-gray-50 hover:bg-red-50/30 transition-colors">
+                  <tr key={c.id} data-focus-id={c.id} className={highlightedId === c.id ? 'border-b border-red-100 bg-red-50 ring-2 ring-inset ring-red-400' : 'border-b border-gray-50 hover:bg-red-50/30 transition-colors'}>
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-2.5">
                         <Avatar name={c.membre?.user.fullName ?? '—'} size="sm" />

@@ -11,7 +11,8 @@ import { EmptyState } from '@/components/ui/EmptyState'
 import { StatusBadge } from '@/components/ui/StatusBadge'
 import { Avatar } from '@/components/ui/Avatar'
 import { useAppStore } from '@/store/appStore'
-import { useFocusHighlight } from '@/hooks/useFocusHighlight'
+import { NotificationSelection } from '@/components/ui/NotificationSelection'
+import { useFocusHighlight, useNotificationTarget } from '@/hooks/useFocusHighlight'
 import { downloadXlsx } from '@/lib/exportXlsx'
 import type { ChampPersonnalise, ChampPersonnaliseType } from '@sgm-cem/shared'
 
@@ -167,11 +168,13 @@ export function CollectesPubliques() {
     }
   }
 
-  const collectes = data ?? []
+  const targetId = useNotificationTarget('collectes-publiques')
+  const collectes = targetId ? (data ?? []).filter(item => item.id === targetId) : data ?? []
   const highlightedId = useFocusHighlight(collectes.map(c => c.id))
 
   return (
     <div className="p-4 md:p-6 pb-20 lg:pb-6 animate-page-enter">
+      {targetId && <NotificationSelection loading={isLoading} found={collectes.length > 0} />}
       <div className="relative overflow-hidden rounded-[18px] border border-[#0F4A0F]/10 bg-white mb-6">
         <div className="absolute inset-y-0 left-0 w-1.5 bg-[#F5C400]" />
         <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">

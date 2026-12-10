@@ -55,6 +55,14 @@ api.interceptors.response.use(
   async (error) => {
     const originalRequest = error.config
 
+    if (
+      error.response?.status === 403 &&
+      error.response?.data?.error?.code === 'PASSWORD_CHANGE_REQUIRED' &&
+      typeof window !== 'undefined'
+    ) {
+      window.dispatchEvent(new Event('sgm-cem:password-change-required'))
+    }
+
     // Auto-guérison CSRF : si le jeton en mémoire ne correspond plus au cookie
     // de session (refresh dans un autre onglet, impersonation, dérive quelconque),
     // resynchroniser puis rejouer UNE fois. Le request interceptor réinjectera

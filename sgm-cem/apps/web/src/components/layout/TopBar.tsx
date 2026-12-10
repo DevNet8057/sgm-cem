@@ -3,11 +3,12 @@ import { useRef } from 'react'
 import { Bell, ChevronDown, LogOut, Menu as MenuIcon, UserCircle } from 'lucide-react'
 import { Badge, Button, Dropdown, Tooltip, type MenuProps } from 'antd'
 import { motion } from 'framer-motion'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import api from '@/lib/api'
 import { useAppStore } from '@/store/appStore'
 import { useAuthStore } from '@/store/authStore'
 import { ROLE_LABELS } from '@/lib/utils'
+import { resolveLegacyNotificationId, resolveNotificationRoute } from '@/lib/notificationTarget'
 import { Avatar } from '@/components/ui/Avatar'
 import type { ApiResponse, Notification } from '@/types'
 
@@ -83,7 +84,8 @@ function playNotifSound() {
 }
 
 export function TopBar() {
-  const { setSidebarOpen, setActiveView, setNotifications, addToast, activeView, unreadCount } = useAppStore()
+  const queryClient = useQueryClient()
+  const { setSidebarOpen, setActiveView, setNotifications, addToast, activeView, unreadCount, navigateToNotification } = useAppStore()
   const { user, logout } = useAuthStore()
   const seenIds = useRef<Set<string>>(new Set())
   const firstLoad = useRef(true)
@@ -99,7 +101,23 @@ export function TopBar() {
       const newOnes = notifications.filter(n => !n.isRead && !seenIds.current.has(n.id))
       if (newOnes.length > 0 && !firstLoad.current) {
         newOnes.forEach(n => {
-          addToast({ title: n.title, message: n.body, variant: 'info', duration: 5000 })
+          const route = resolveNotificationRoute(n, user?.role)
+          addToast({
+            title: n.title, message: n.body, variant: 'info', duration: 7000,
+            action: route ? {
+              label: 'Ouvrir',
+              run: () => {
+                void resolveLegacyNotificationId(n, route, (path, config) => api.get(path, config))
+                  .catch(() => route.id)
+                  .then(targetId => {
+                    navigateToNotification({ targetView: route.view, targetId, legacyFallback: route.legacyFallback })
+                    return api.patch('/notifications/' + encodeURIComponent(n.id) + '/read')
+                  })
+                  .then(() => queryClient.invalidateQueries({ queryKey: ['notifications'] }))
+                  .catch(() => undefined)
+              },
+            } : undefined,
+          })
         })
         playNotifSound()
       }

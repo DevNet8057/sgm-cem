@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react'
 import { CheckCircle, XCircle, AlertTriangle, Info, X } from 'lucide-react'
 import { useAppStore } from '@/store/appStore'
+import type { ToastOptions } from '@/types'
 import { cn } from '@/lib/utils'
 
 const ICONS = {
@@ -45,10 +46,8 @@ export function ToastContainer() {
 }
 
 function ToastItem({
-  id, title, message, variant = 'info', duration = 4000, onClose
-}: {
-  id: string; title: string; message?: string; variant?: 'success' | 'error' | 'warning' | 'info'; duration?: number; onClose: () => void
-}) {
+  title, message, variant = 'info', duration = 4000, action, onClose
+}: ToastOptions & { onClose: () => void }) {
   const [progress, setProgress] = useState(100)
   const Icon = ICONS[variant]
 
@@ -70,6 +69,11 @@ function ToastItem({
         <div className="flex-1 min-w-0">
           <p className="text-sm font-semibold text-gray-900">{title}</p>
           {message && <p className="text-xs text-gray-500 mt-0.5 leading-relaxed">{message}</p>}
+          {action && (
+            <button type="button" className="mt-2 text-sm font-semibold text-[#1A6B1A] underline" onClick={() => { action.run(); onClose() }}>
+              {action.label}
+            </button>
+          )}
         </div>
         <button onClick={onClose} className="text-gray-400 hover:text-gray-600 transition-colors flex-shrink-0">
           <X size={14} />

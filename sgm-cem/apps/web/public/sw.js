@@ -70,21 +70,47 @@ self.addEventListener('push', event => {
       icon: '/icon-192.png',
       badge: '/icon-192.png',
       data: payload.data ?? {},
-      // regrouper les notifications de même type plutôt que d'empiler
-      tag: (payload.data && payload.data.tag) || 'sgm-cem',
-      renotify: true,
+      ...(payload.data?.tag ? { tag: payload.data.tag, renotify: true } : {}),
     })
   )
 })
 
-/* Clic sur la notification : focaliser l'app (ou l'ouvrir) sur le dashboard */
+/* Clic sur la notification système : ouvrir l’élément quand une cible existe. */
+const NOTIFICATION_VIEWS = new Set([
+  'contributions', 'mes-contributions', 'validations', 'litiges',
+  'transfer-validations', 'collecteurs', 'collectes-publiques', 'rubriques',
+])
 self.addEventListener('notificationclick', event => {
   event.notification.close()
   event.waitUntil(
-    clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
-      const existing = list.find(c => c.url.includes(self.location.origin))
-      if (existing) return existing.focus()
-      return clients.openWindow('/dashboard')
+    clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async list => {
+      const data = event.notification.data ?? {}
+      let { targetView, targetId } = data
+      let legacyFallback = false
+      if (!NOTIFICATION_VIEWS.has(targetView)) {
+        const text = `${event.notification.title ?? ''} ${event.notification.body ?? ''}`
+          .normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+        if (/paiement\s+a\s+confirmer|paiement.*attente.*confirmation/.test(text)) targetView = 'validations'
+        else if (/mobile money.*bloqu|transaction.*processing/.test(text)) targetView = 'contributions'
+        else if (/litige|contestation/.test(text)) targetView = 'litiges'
+        else if (/transfert|fonds a receptionner|remis au tresorier/.test(text)) targetView = 'transfer-validations'
+        else if (/collecte publique/.test(text)) targetView = 'collectes-publiques'
+        legacyFallback = NOTIFICATION_VIEWS.has(targetView)
+        targetId = data.contributionId ?? data.transferId ?? data.collecteId
+      }
+      const url = new URL('/dashboard', self.location.origin)
+      if (NOTIFICATION_VIEWS.has(targetView)) {
+        url.searchParams.set('notificationView', targetView)
+        if (typeof targetId === 'string' && targetId.length <= 128) url.searchParams.set('notificationId', targetId)
+        if (legacyFallback) url.searchParams.set('notificationFallback', '1')
+      }
+      const existing = list.find(client => new URL(client.url).origin === self.location.origin)
+      if (existing && !url.search) return existing.focus()
+      if (existing) {
+        const navigated = await existing.navigate(url.href).catch(() => null)
+        if (navigated) return navigated.focus()
+      }
+      return clients.openWindow(url.href)
     })
   )
 })

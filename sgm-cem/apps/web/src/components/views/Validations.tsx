@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, CheckCircle2, Clock, CreditCard, MessageSquare, Paperclip } from 'lucide-react'
 import api from '@/lib/api'
@@ -10,7 +10,8 @@ import { SkeletonTableRow } from '@/components/ui/Skeleton'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Modal } from '@/components/ui/Modal'
 import { ReceiptSuccessModal } from '@/components/contributions/ReceiptSuccessModal'
-import { useFocusHighlight } from '@/hooks/useFocusHighlight'
+import { useFocusHighlight, useNotificationTarget } from '@/hooks/useFocusHighlight'
+import { NotificationSelection } from '@/components/ui/NotificationSelection'
 import { cn } from '@/lib/utils'
 import type { Contribution } from '@/types'
 
@@ -23,6 +24,7 @@ type ValidationContribution = Contribution & {
 
 export function Validations() {
   const queryClient = useQueryClient()
+  const targetId = useNotificationTarget('validations')
   const [disputeId, setDisputeId] = useState<string | null>(null)
   const [motif, setMotif] = useState('')
   const [motifError, setMotifError] = useState('')
@@ -36,8 +38,8 @@ export function Validations() {
   } | null>(null)
 
   const { data, isLoading } = useQuery<ValidationContribution[]>({
-    queryKey: ['validations'],
-    queryFn: async () => (await api.get('/contributions/validations')).data.data,
+    queryKey: ['validations', targetId],
+    queryFn: async () => (await api.get('/contributions/validations', targetId ? { params: { id: targetId } } : undefined)).data.data,
     refetchInterval: 30000,
   })
 
@@ -105,16 +107,10 @@ export function Validations() {
   const total = validations.reduce((sum, c) => sum + c.montant, 0)
   const highlightedId = useFocusHighlight(validations.map(c => c.id))
 
-  useEffect(() => {
-    if (!highlightedId) return
-    const matchingElements = Array.from(document.querySelectorAll<HTMLElement>('[data-focus-id]'))
-      .filter(element => element.dataset.focusId === highlightedId)
-    const visibleElement = matchingElements.find(element => element.getClientRects().length > 0)
-    visibleElement?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-  }, [highlightedId])
 
   return (
     <div className="p-4 md:p-6 pb-20 lg:pb-6 animate-page-enter">
+      {targetId && <NotificationSelection loading={isLoading} found={validations.length > 0} />}
       {/* Header */}
       <div className="relative overflow-hidden rounded-[18px] border border-[#0F4A0F]/10 bg-white mb-6">
         <div className="absolute inset-y-0 left-0 w-1.5 bg-yellow-400" />

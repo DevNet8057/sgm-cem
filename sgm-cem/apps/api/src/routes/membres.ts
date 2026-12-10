@@ -2,7 +2,6 @@ import { Router } from 'express'
 import { z } from 'zod'
 import { PrismaClient } from '@prisma/client'
 import bcrypt from 'bcrypt'
-import { randomBytes } from 'crypto'
 import { authenticate } from '../middleware/auth'
 import { requireLevel } from '../middleware/rbac'
 import { AppError } from '../middleware/errorHandler'
@@ -138,7 +137,7 @@ router.post('/', authenticate, requireLevel(3), async (req, res) => {
   if (existing) throw new AppError('DUPLICATE', 'Cette adresse email existe déjà')
 
   const fullName   = `${data.firstName} ${data.lastName}`
-  const passwordHash = await bcrypt.hash(data.password ?? randomBytes(24).toString('base64url'), 12)
+  const passwordHash = await bcrypt.hash(data.password ?? '123', 12)
 
   // Vérifier le couple si fourni
   if (data.coupleMembreId) {
@@ -313,13 +312,11 @@ router.post('/import', authenticate, requireLevel(3), async (req, res) => {
   const existing = await prisma.user.findMany({ where: { email: { in: emails } }, select: { email: true } })
   if (existing.length) throw new AppError('DUPLICATE', `Email déjà existant: ${existing[0].email}`)
 
-  // Ces secrets aléatoires ne sont jamais transmis et ne servent pas à la
-  // connexion. Un administrateur doit définir le premier mot de passe.
-  // Le coût réduit reste sûr pour ces secrets inaccessibles et borne le temps
-  // du lot d'import derrière le proxy.
+  // Le mot de passe temporaire par défaut est remplacé au premier accès.
+  // Chaque compte reçoit un hash avec son propre sel.
   const passwordHashes: string[] = []
   for (let index = 0; index < membres.length; index++) {
-    passwordHashes.push(await bcrypt.hash(randomBytes(24).toString('base64url'), 8))
+    passwordHashes.push(await bcrypt.hash('123', 8))
   }
 
   const created = await prisma.$transaction(async tx => {

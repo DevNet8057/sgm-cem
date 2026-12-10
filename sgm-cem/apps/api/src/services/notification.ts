@@ -134,7 +134,10 @@ export async function notifyInApp(
     })
     // Doubler d'un push navigateur (barre de notification système) —
     // best-effort : ne bloque jamais la notification in-app.
-    void sendPushToUser(userId, { title, body, data })
+    void sendPushToUser(userId, {
+      title, body,
+      data: target ? { ...data, targetView: target.view, targetId: target.id } : data,
+    })
   } catch (e) { console.error('[InApp]', e) }
 }
 
@@ -176,7 +179,11 @@ export async function notifyPublicCollecteCreated(p: {
   })
 
   for (const user of users) {
-    void sendPushToUser(user.id, { title, body, data })
+    const canManage = ['ADMIN', 'TRESORIER', 'DEVELOPER'].includes(user.role)
+    void sendPushToUser(user.id, {
+      title, body,
+      data: { ...data, targetView: canManage ? 'collectes-publiques' : 'rubriques', targetId: canManage ? p.collecteId : undefined },
+    })
   }
 }
 
@@ -214,7 +221,11 @@ export async function notifyPublicCollecteUrgencyChanged(p: {
   })
 
   for (const user of users) {
-    void sendPushToUser(user.id, { title, body, data })
+    const canManage = ['ADMIN', 'TRESORIER', 'DEVELOPER'].includes(user.role)
+    void sendPushToUser(user.id, {
+      title, body,
+      data: { ...data, targetView: canManage ? 'collectes-publiques' : 'rubriques', targetId: canManage ? p.collecteId : undefined },
+    })
   }
 }
 

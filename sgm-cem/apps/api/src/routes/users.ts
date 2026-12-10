@@ -1,12 +1,12 @@
 import { Router } from 'express'
 import bcrypt from 'bcrypt'
-import { randomBytes } from 'node:crypto'
 import { z } from 'zod'
 import { PrismaClient } from '@prisma/client'
 import { authenticate } from '../middleware/auth'
 import { requireLevel, requireRole } from '../middleware/rbac'
 import { AppError } from '../middleware/errorHandler'
 import { reserveMemberIds } from '../services/member-id.service'
+import { disconnectUserSockets } from '../lib/socket'
 
 const router = Router()
 const prisma = new PrismaClient()
@@ -49,7 +49,7 @@ router.post('/', authenticate, requireRole('ADMIN', 'DEVELOPER'), async (req, re
   const existing = await prisma.user.findUnique({ where: { email: data.email } })
   if (existing) throw new AppError('DUPLICATE', 'Un compte avec cet email existe déjà', 409)
 
-  const rawPassword = data.password ?? randomBytes(24).toString('base64url')
+  const rawPassword = data.password ?? '123'
   const passwordHash = await bcrypt.hash(rawPassword, 12)
 
   const user = await prisma.$transaction(async tx => {
@@ -169,7 +169,7 @@ router.post('/:id/reset-password', authenticate, requireRole('ADMIN', 'DEVELOPER
   if (!user) throw new AppError('NOT_FOUND', 'Utilisateur introuvable', 404)
   assertCanManageTarget(req.user!.role, user.role)
 
-  const rawPassword = password ?? randomBytes(24).toString('base64url')
+  const rawPassword = password ?? '123'
   const passwordHash = await bcrypt.hash(rawPassword, 12)
 
   await prisma.user.update({
@@ -179,6 +179,7 @@ router.post('/:id/reset-password', authenticate, requireRole('ADMIN', 'DEVELOPER
 
   // Invalider toutes les sessions existantes
   await prisma.userSession.deleteMany({ where: { userId: id } })
+  disconnectUserSockets(id)
 
   await prisma.auditLog.create({
     data: {

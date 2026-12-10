@@ -233,6 +233,30 @@ describe('PaymentStepper — cohérence du paiement guidé', () => {
     expect(post).not.toHaveBeenCalled()
     expect(screen.queryAllByTestId('receipt')).toHaveLength(0)
   })
+  it('permet au membre de choisir le collecteur pour une déclaration espèces répartie', async () => {
+    declare.mockImplementation((_payload, callbacks) => { callbacks.onSuccess(); callbacks.onSettled?.() })
+    setup(true)
+    await clickEnabled(/Choisir le moyen de paiement/)
+    await screen.findByText('Choisissez le mode de règlement :')
+    await clickEnabled(/Espèces/)
+    await screen.findByText('Collecteur recette (Collecteur)')
+
+    await clickEnabled(/^Suivant$/)
+    expect(await screen.findByText(/Sélectionnez le collecteur/)).toBeTruthy()
+    expect(screen.queryByText('Récapitulatif')).toBeNull()
+
+    fireEvent.change(screen.getByRole('combobox', { name: /Collecteur/ }), { target: { value: 'c1' } })
+    await clickEnabled(/^Suivant$/)
+    expect(screen.getByText('Collecteur recette')).toBeTruthy()
+    await clickEnabled(/Envoyer la déclaration/)
+
+    await screen.findByText('Déclaration envoyée')
+    expect(declare).toHaveBeenCalledWith(
+      { collecteurId: 'c1', allocations: [{ rubriqueId: 'r1', montant: 100 }], note: undefined },
+      expect.objectContaining({ onSuccess: expect.any(Function), onError: expect.any(Function) }),
+    )
+    expect(post).not.toHaveBeenCalled()
+  })
   it('arrête le suivi après cinq minutes même si un GET ne répond jamais', async () => {
     post.mockResolvedValue({ data: { success: true, data: { batchId: 'b1', contributions: [{ id: 'p1' }], status: 'PROCESSING' } } })
     statusResult = () => new Promise(() => {})

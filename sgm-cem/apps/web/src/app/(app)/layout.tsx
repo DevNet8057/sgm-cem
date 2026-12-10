@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Sidebar } from '@/components/layout/Sidebar'
 import { TopBar } from '@/components/layout/TopBar'
@@ -11,6 +11,7 @@ import { useOfflineSync } from '@/hooks/useOfflineSync'
 import { useSocket } from '@/hooks/useSocket'
 import { usePushNotifications } from '@/hooks/usePushNotifications'
 import { useActivityTracker } from '@/hooks/useActivityTracker'
+import { useAppStore } from '@/store/appStore'
 import { Bell, X as XIcon } from 'lucide-react'
 
 // Bandeau visible pendant toute une impersonation (développeur connecté
@@ -113,6 +114,7 @@ function AppLayoutInner({ children }: { children: React.ReactNode }) {
   useActivityTracker()
   const { isOffline, queuedCount } = useOfflineSync()
   useSocket()
+  const focusTarget = useAppStore(state => state.focusTarget)
 
   return (
     <div className="flex h-[100dvh] overflow-hidden">
@@ -123,6 +125,11 @@ function AppLayoutInner({ children }: { children: React.ReactNode }) {
         <PushPermissionBanner />
         <OfflineBanner isOffline={isOffline} queuedCount={queuedCount} />
         <main className="flex-1 overflow-y-auto scrollbar-thin page-transition">
+          {focusTarget?.legacyFallback && !focusTarget.id && (
+            <div role="status" className="mx-4 mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 md:mx-6">
+              Cette ancienne notification n’enregistre pas l’identifiant du dossier. La rubrique correspondante est ouverte ; vérifiez la ligne à partir des détails affichés avant d’effectuer une action.
+            </div>
+          )}
           {children}
         </main>
         <BottomNav />
@@ -135,6 +142,7 @@ function AppLayoutInner({ children }: { children: React.ReactNode }) {
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, mustChangePassword, fetchMe, logout } = useAuthStore()
   const router = useRouter()
+  const passwordChangeSyncInProgress = useRef(false)
 
   // Zustand persist rehydrate le localStorage de façon asynchrone.
   // Sans ce flag, le premier rendu lit isAuthenticated=false (état initial)
@@ -147,6 +155,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     if (!hydrated) return  // attendre la réhydratation avant toute décision de routage
 
     if (!isAuthenticated) {
+      if (new URLSearchParams(window.location.search).has('notificationView')) {
+        sessionStorage.setItem('notificationTarget', window.location.search)
+      }
       router.replace('/')
       return
     }
@@ -168,6 +179,28 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       cancelled = true
     }
   }, [hydrated, isAuthenticated, fetchMe, logout, router])
+
+  useEffect(() => {
+    async function synchronizePasswordChange() {
+      if (passwordChangeSyncInProgress.current) return
+      passwordChangeSyncInProgress.current = true
+      try {
+        // /auth/me est autorisé pendant le changement et lit l'état réel en base.
+        await fetchMe()
+      } catch (err: unknown) {
+        const status = (err as { response?: { status?: number } })?.response?.status
+        if (status === 401 || status === 403) {
+          await logout()
+          router.replace('/')
+        }
+      } finally {
+        passwordChangeSyncInProgress.current = false
+      }
+    }
+
+    window.addEventListener('sgm-cem:password-change-required', synchronizePasswordChange)
+    return () => window.removeEventListener('sgm-cem:password-change-required', synchronizePasswordChange)
+  }, [fetchMe, logout, router])
 
   if (!hydrated || !isAuthenticated) return null
 

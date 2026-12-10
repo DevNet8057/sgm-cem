@@ -6,26 +6,29 @@ import api, { getBaseURL } from '@/lib/api'
 import { cn, formatAmount, formatDateTime, TRANSFER_TYPE_EMOJI, TRANSFER_TYPE_LABELS } from '@/lib/utils'
 import { Button } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
-import { useFocusHighlight } from '@/hooks/useFocusHighlight'
+import { useFocusHighlight, useNotificationTarget } from '@/hooks/useFocusHighlight'
+import { NotificationSelection } from '@/components/ui/NotificationSelection'
 import type { FundsTransfer } from '@/types'
 
 // getBaseURL() garantit le suffixe /api quel que soit l'environnement
 
 export function TransferValidations() {
   const queryClient = useQueryClient()
+  const targetId = useNotificationTarget('transfer-validations')
   const [expandedId, setExpandedId] = useState<string | null>(null)
   const [refuseModal, setRefuseModal] = useState({ open: false, transferId: null as string | null, reason: '' })
 
   const { data, isLoading } = useQuery<FundsTransfer[]>({
-    queryKey: ['pending-my-approval'],
-    queryFn: () => api.get('/funds/transfers/pending-my-approval').then(r => r.data.data),
+    queryKey: ['pending-my-approval', targetId],
+    queryFn: () => api.get('/funds/transfers/pending-my-approval', targetId ? { params: { id: targetId } } : undefined).then(r => r.data.data),
     refetchInterval: 30000,
   })
 
   const confirmMutation = useMutation({
     mutationFn: (id: string) => api.patch(`/funds/transfers/${id}/confirm`),
     onSuccess: (_res, id) => {
-      queryClient.invalidateQueries({ queryKey: ['pending-my-approval', 'collecteurs'] })
+      queryClient.invalidateQueries({ queryKey: ['pending-my-approval'] })
+      queryClient.invalidateQueries({ queryKey: ['collecteurs'] })
       // Le bordereau de remise vient d'être généré — on l'ouvre immédiatement.
       window.open(`${getBaseURL()}/funds/transfers/${id}/borderau`, '_blank')
     },
@@ -35,7 +38,8 @@ export function TransferValidations() {
     mutationFn: ({ id, reason }: { id: string; reason: string }) => api.patch(`/funds/transfers/${id}/refuse`, { reason }),
     onSuccess: () => {
       setRefuseModal({ open: false, transferId: null, reason: '' })
-      queryClient.invalidateQueries({ queryKey: ['pending-my-approval', 'collecteurs'] })
+      queryClient.invalidateQueries({ queryKey: ['pending-my-approval'] })
+      queryClient.invalidateQueries({ queryKey: ['collecteurs'] })
     },
   })
 
@@ -50,6 +54,7 @@ export function TransferValidations() {
 
   return (
     <div className="p-4 lg:p-6 pb-safe space-y-6 animate-page-enter">
+      {targetId && <NotificationSelection loading={isLoading} found={transfers.length > 0} />}
       <div>
         <h1 className="font-display text-2xl font-semibold text-gray-900">Fonds à réceptionner</h1>
         <p className="text-gray-500 text-sm mt-1">Transferts de fonds qui vous sont adressés et nécessitent votre confirmation</p>
