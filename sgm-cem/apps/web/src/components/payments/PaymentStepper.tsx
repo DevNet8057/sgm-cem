@@ -146,7 +146,9 @@ export function PaymentStepper({ membres, rubriques, onClose, selfService, initi
   const splitAmount = expectedAmount != null && isCouple ? Math.round(expectedAmount / 2) : null
   const isMobileMoney = mode === 'MOBILE_MONEY'
   const isCard = mode === 'CARTE_VISA'
-  const isCashDeclaration = Boolean(!selfService && mode === 'ESPECES')
+  // Les espèces sont une déclaration à confirmer par le collecteur, aussi
+  // bien depuis le portail membre que depuis le parcours du personnel.
+  const isCashDeclaration = mode === 'ESPECES'
   const modeDisabled = disabledModes.includes(mode)
 
   const {
@@ -426,9 +428,10 @@ export function PaymentStepper({ membres, rubriques, onClose, selfService, initi
       }
       declareCash.mutate(
         {
-          rubriqueId,
           collecteurId,
-          montant: Number(montant),
+          ...(selfService
+            ? { allocations }
+            : { rubriqueId, montant: Number(montant) }),
           note: cashNote.trim() || undefined,
         },
         {
@@ -508,9 +511,7 @@ export function PaymentStepper({ membres, rubriques, onClose, selfService, initi
             >
               {isCashDeclaration
                 ? 'Envoyer la déclaration'
-                : mode === 'ESPECES'
-                  ? 'Confirmer le paiement'
-                  : 'Payer maintenant'}
+                : 'Payer maintenant'}
             </AntButton>
           )}
           {step === 3 && (payStatus === 'confirmed' || payStatus === 'declared' || payStatus === 'failed' || payStatus === 'partial' || payStatus === 'timeout' || payStatus === 'disputed') && (
@@ -762,7 +763,9 @@ export function PaymentStepper({ membres, rubriques, onClose, selfService, initi
               {isCashDeclaration && (
                 <div className="space-y-3 rounded-[12px] border border-[#1A6B1A]/20 bg-[#E8F5E8] p-3">
                   <p className="text-xs leading-relaxed text-[#0F4A0F]">
-                    Indiquez le collecteur à qui vous avez remis l&apos;argent. La contribution restera en attente jusqu&apos;à sa confirmation.
+                    {selfService
+                      ? 'Choisissez le collecteur à qui vous remettrez l’argent. Votre contribution restera en attente jusqu’à sa confirmation.'
+                      : 'Indiquez le collecteur à qui vous avez remis l’argent. La contribution restera en attente jusqu’à sa confirmation.'}
                   </p>
                   <label className="block">
                     <span className="text-xs font-semibold text-gray-700">

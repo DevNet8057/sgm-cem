@@ -5,7 +5,7 @@ import api from '@/lib/api'
 import { cn, timeAgo } from '@/lib/utils'
 import { useAppStore } from '@/store/appStore'
 import { useAuthStore } from '@/store/authStore'
-import { resolveNotificationRoute } from '@/lib/notificationTarget'
+import { resolveLegacyNotificationId, resolveNotificationRoute } from '@/lib/notificationTarget'
 import { Button } from '@/components/ui/Button'
 import { EmptyState } from '@/components/ui/EmptyState'
 import type { ApiResponse, Notification } from '@/types'
@@ -54,10 +54,20 @@ export function Notifications() {
     },
   })
 
-  function openNotification(notification: Notification) {
+  async function openNotification(notification: Notification) {
     if (!notification.isRead) readOne.mutate(notification.id)
     const route = resolveNotificationRoute(notification, user?.role)
-    if (route) navigateToNotification({ targetView: route.view, targetId: route.id, legacyFallback: route.legacyFallback })
+    if (!route) return
+    let targetId = route.id
+    if (!targetId && route.legacyFallback) {
+      try {
+        targetId = await resolveLegacyNotificationId(notification, route, (path, config) => api.get(path, config))
+      } catch {
+        // La navigation vers la file de travail reste disponible si la recherche
+        // d'un ancien dossier échoue ; l'avertissement de page le signale.
+      }
+    }
+    navigateToNotification({ targetView: route.view, targetId, legacyFallback: route.legacyFallback })
   }
 
   return (
@@ -143,7 +153,7 @@ export function Notifications() {
                     </div>
                     <p className="text-sm leading-relaxed text-gray-600">{notification.body}</p>
                     <p className="mt-1.5 text-xs text-gray-400">{timeAgo(notification.createdAt)}</p>
-                    {route && <p className="mt-2 text-xs font-semibold text-[#1A6B1A]">Ouvrir {route.id ? 'l’élément' : 'la rubrique'}</p>}
+                    {route && <p className="mt-2 text-xs font-semibold text-[#1A6B1A]">{route.id ? 'Ouvrir l’élément' : 'Ouvrir le dossier associé'}</p>}
                   </div>
                 </div>
 

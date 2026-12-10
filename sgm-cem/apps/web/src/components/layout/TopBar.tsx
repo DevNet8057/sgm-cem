@@ -8,7 +8,7 @@ import api from '@/lib/api'
 import { useAppStore } from '@/store/appStore'
 import { useAuthStore } from '@/store/authStore'
 import { ROLE_LABELS } from '@/lib/utils'
-import { resolveNotificationRoute } from '@/lib/notificationTarget'
+import { resolveLegacyNotificationId, resolveNotificationRoute } from '@/lib/notificationTarget'
 import { Avatar } from '@/components/ui/Avatar'
 import type { ApiResponse, Notification } from '@/types'
 
@@ -107,8 +107,12 @@ export function TopBar() {
             action: route ? {
               label: 'Ouvrir',
               run: () => {
-                navigateToNotification({ targetView: route.view, targetId: route.id, legacyFallback: route.legacyFallback })
-                void api.patch('/notifications/' + encodeURIComponent(n.id) + '/read')
+                void resolveLegacyNotificationId(n, route, (path, config) => api.get(path, config))
+                  .catch(() => route.id)
+                  .then(targetId => {
+                    navigateToNotification({ targetView: route.view, targetId, legacyFallback: route.legacyFallback })
+                    return api.patch('/notifications/' + encodeURIComponent(n.id) + '/read')
+                  })
                   .then(() => queryClient.invalidateQueries({ queryKey: ['notifications'] }))
                   .catch(() => undefined)
               },

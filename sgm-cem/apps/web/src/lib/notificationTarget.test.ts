@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { resolveNotificationRoute } from './notificationTarget'
+import { describe, expect, it, vi } from 'vitest'
+import { matchLegacyNotificationId, resolveLegacyNotificationId, resolveNotificationRoute } from './notificationTarget'
 import type { Notification } from '@/types'
 
 function notification(overrides: Partial<Notification>): Notification {
@@ -55,5 +55,44 @@ describe('resolveNotificationRoute', () => {
 
   it('keeps unrelated messages without a guessed destination', () => {
     expect(resolveNotificationRoute(notification({ title: 'Assemblée générale', type: 'INFO' }), 'DEVELOPER')).toBeUndefined()
+  })
+
+  it('retrouve le dossier unique d’une ancienne notification membre', () => {
+    const notice = notification({
+      title: 'Paiement confirme',
+      type: 'CONTRIBUTION',
+      body: 'Votre contribution de 2 000 FCFA (COL-2026) a ete confirmee.',
+    })
+    const route = resolveNotificationRoute(notice, 'MEMBRE')!
+    expect(matchLegacyNotificationId(notice, route, [
+      { id: 'wrong', montant: 2000, rubrique: { code: 'AUTRE' } },
+      { id: 'right', montant: 2000, rubrique: { code: 'COL-2026' } },
+    ])).toBe('right')
+  })
+
+  it('ne choisit pas un dossier ambigu si plusieurs lignes correspondent', () => {
+    const notice = notification({
+      title: 'Paiement a confirmer', type: 'CONTRIBUTION',
+      body: 'Paul Nkodo - 2 000 FCFA (COL-2026)',
+    })
+    const route = resolveNotificationRoute(notice, 'COLLECTEUR')!
+    const candidates = [
+      { id: 'one', montant: 2000, rubrique: { code: 'COL-2026' }, membre: { user: { fullName: 'Paul Nkodo' } } },
+      { id: 'two', montant: 2000, rubrique: { code: 'COL-2026' }, membre: { user: { fullName: 'Paul Nkodo' } } },
+    ]
+    expect(matchLegacyNotificationId(notice, route, candidates)).toBeUndefined()
+  })
+
+  it('cherche les anciennes notifications dans l’historique correspondant au rôle', async () => {
+    const notice = notification({
+      title: 'Paiement confirme', type: 'CONTRIBUTION',
+      body: 'Votre contribution de 100 FCFA (COL-2026) a ete confirmee.',
+    })
+    const route = resolveNotificationRoute(notice, 'MEMBRE')!
+    const read = vi.fn().mockResolvedValue({ data: { data: [
+      { id: 'member-row', montant: 100, rubrique: { code: 'COL-2026' } },
+    ] } })
+    await expect(resolveLegacyNotificationId(notice, route, read)).resolves.toBe('member-row')
+    expect(read).toHaveBeenCalledWith('/contributions/me', { params: { limit: 100 } })
   })
 })

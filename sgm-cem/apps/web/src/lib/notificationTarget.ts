@@ -20,6 +20,16 @@ export interface NotificationRoute {
   legacyFallback: boolean
 }
 
+export interface LegacyNotificationRecord {
+  id: string
+  montant?: number
+  createdAt?: string
+  updatedAt?: string
+  confirmedAt?: string | null
+  rubrique?: { code?: string }
+  membre?: { user?: { fullName?: string } }
+}
+
 const VIEW_SET = new Set<string>(NOTIFICATION_VIEWS)
 
 function safeView(value: unknown): NotificationView | undefined {
@@ -36,6 +46,80 @@ function safeId(value: unknown): string | undefined {
 
 function normalize(value: string): string {
   return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+}
+
+/**
+ * Old notifications did not store a record id. Match their visible reference
+ * against the already role-scoped work queue/history, and only return an id
+ * when the match is unique (or an unambiguous, very close timestamp match).
+ */
+export function matchLegacyNotificationId(
+  notification: Notification,
+  route: NotificationRoute,
+  records: LegacyNotificationRecord[],
+): string | undefined {
+  if (route.id || !route.legacyFallback) return route.id
+
+  const body = normalize(notification.body)
+  const amountText = body.match(/([\d\s.,]+)\s*fcfa/i)?.[1]
+  const code = body.match(/\(([^)]+)\)/)?.[1]
+  if (!amountText || !code) return undefined
+  const amount = Number(amountText.replace(/[^\d]/g, ''))
+  if (!Number.isSafeInteger(amount) || amount <= 0) return undefined
+
+  const memberName = /^votre contribution\b/i.test(body)
+    ? undefined
+    : notification.body.split(/\s[-–—]\s/, 1)[0]?.trim()
+  const candidates = records.filter(record =>
+    record.id &&
+    record.montant === amount &&
+    normalize(record.rubrique?.code ?? '') === normalize(code) &&
+    (!memberName || normalize(record.membre?.user?.fullName ?? '') === normalize(memberName))
+  )
+  if (candidates.length === 1) return candidates[0].id
+  if (candidates.length < 2) return undefined
+
+  const noticeTime = Date.parse(notification.createdAt)
+  if (!Number.isFinite(noticeTime)) return undefined
+  const dated = candidates
+    .map(record => ({
+      id: record.id,
+      distance: Math.abs(noticeTime - Date.parse(
+        record.confirmedAt ?? record.updatedAt ?? record.createdAt ?? '',
+      )),
+    }))
+    .filter(candidate => Number.isFinite(candidate.distance))
+    .sort((a, b) => a.distance - b.distance)
+  if (dated.length === 0 || dated[0].distance > 24 * 60 * 60 * 1000) return undefined
+  if (dated[1] && dated[1].distance - dated[0].distance < 5 * 60 * 1000) return undefined
+  return dated[0].id
+}
+
+type ApiRead = (
+  path: string,
+  config?: { params?: { limit: number } },
+) => Promise<{ data?: { data?: unknown } }>
+
+export async function resolveLegacyNotificationId(
+  notification: Notification,
+  route: NotificationRoute,
+  read: ApiRead,
+): Promise<string | undefined> {
+  if (route.id || !route.legacyFallback) return route.id
+
+  const endpoint = route.view === 'mes-contributions'
+    ? '/contributions/me'
+    : route.view === 'validations'
+      ? '/contributions/validations'
+      : route.view === 'litiges'
+        ? '/contributions/litiges'
+        : undefined
+  if (!endpoint) return undefined
+
+  const response = await read(endpoint, { params: { limit: 100 } })
+  const data = response.data?.data
+  if (!Array.isArray(data)) return undefined
+  return matchLegacyNotificationId(notification, route, data as LegacyNotificationRecord[])
 }
 
 /**
