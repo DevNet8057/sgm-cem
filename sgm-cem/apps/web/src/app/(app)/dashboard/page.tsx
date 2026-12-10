@@ -49,8 +49,9 @@ export default function AppPage() {
     if (!targetView) return
     sessionStorage.removeItem('notificationTarget')
     const targetId = params.get('notificationId')
+    const legacyFallback = params.get('notificationFallback') === '1'
     if (['contributions', 'mes-contributions', 'validations', 'litiges', 'transfer-validations', 'collecteurs', 'collectes-publiques', 'rubriques'].includes(targetView)) {
-      navigateToNotification({ targetView, targetId: targetId && targetId.length <= 128 ? targetId : undefined })
+      navigateToNotification({ targetView, targetId: targetId && targetId.length <= 128 ? targetId : undefined, legacyFallback })
     }
     if (window.location.search) window.history.replaceState(window.history.state, '', '/dashboard')
   }, [navigateToNotification])

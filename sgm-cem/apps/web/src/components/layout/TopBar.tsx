@@ -8,6 +8,7 @@ import api from '@/lib/api'
 import { useAppStore } from '@/store/appStore'
 import { useAuthStore } from '@/store/authStore'
 import { ROLE_LABELS } from '@/lib/utils'
+import { resolveNotificationRoute } from '@/lib/notificationTarget'
 import { Avatar } from '@/components/ui/Avatar'
 import type { ApiResponse, Notification } from '@/types'
 
@@ -100,12 +101,13 @@ export function TopBar() {
       const newOnes = notifications.filter(n => !n.isRead && !seenIds.current.has(n.id))
       if (newOnes.length > 0 && !firstLoad.current) {
         newOnes.forEach(n => {
+          const route = resolveNotificationRoute(n, user?.role)
           addToast({
             title: n.title, message: n.body, variant: 'info', duration: 7000,
-            action: n.targetView ? {
+            action: route ? {
               label: 'Ouvrir',
               run: () => {
-                navigateToNotification(n)
+                navigateToNotification({ targetView: route.view, targetId: route.id, legacyFallback: route.legacyFallback })
                 void api.patch('/notifications/' + encodeURIComponent(n.id) + '/read')
                   .then(() => queryClient.invalidateQueries({ queryKey: ['notifications'] }))
                   .catch(() => undefined)

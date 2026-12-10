@@ -8,6 +8,7 @@ interface Toast extends ToastOptions {
 interface FocusTarget {
   view: string
   id?: string
+  legacyFallback?: boolean
 }
 
 interface AppState {
@@ -29,7 +30,7 @@ interface AppState {
   // Un seul mécanisme générique consommé par les vues via le hook useFocusHighlight —
   // pas de logique par type de notification à maintenir côté frontend.
   focusTarget: FocusTarget | null
-  navigateToNotification: (n: { targetView?: string; targetId?: string }) => void
+  navigateToNotification: (n: { targetView?: string; targetId?: string; legacyFallback?: boolean }) => void
   clearFocusTarget: () => void
 }
 
@@ -69,7 +70,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   focusTarget: null,
   navigateToNotification: (n) => {
     if (!n.targetView) return
-    set({ activeView: n.targetView, sidebarOpen: false, focusTarget: { view: n.targetView, id: n.targetId } })
+    set({ activeView: n.targetView, sidebarOpen: false, focusTarget: { view: n.targetView, id: n.targetId, legacyFallback: n.legacyFallback } })
   },
   clearFocusTarget: () => set({ focusTarget: null }),
 }))

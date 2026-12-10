@@ -11,6 +11,7 @@ import { useOfflineSync } from '@/hooks/useOfflineSync'
 import { useSocket } from '@/hooks/useSocket'
 import { usePushNotifications } from '@/hooks/usePushNotifications'
 import { useActivityTracker } from '@/hooks/useActivityTracker'
+import { useAppStore } from '@/store/appStore'
 import { Bell, X as XIcon } from 'lucide-react'
 
 // Bandeau visible pendant toute une impersonation (développeur connecté
@@ -113,6 +114,7 @@ function AppLayoutInner({ children }: { children: React.ReactNode }) {
   useActivityTracker()
   const { isOffline, queuedCount } = useOfflineSync()
   useSocket()
+  const focusTarget = useAppStore(state => state.focusTarget)
 
   return (
     <div className="flex h-[100dvh] overflow-hidden">
@@ -123,6 +125,11 @@ function AppLayoutInner({ children }: { children: React.ReactNode }) {
         <PushPermissionBanner />
         <OfflineBanner isOffline={isOffline} queuedCount={queuedCount} />
         <main className="flex-1 overflow-y-auto scrollbar-thin page-transition">
+          {focusTarget?.legacyFallback && !focusTarget.id && (
+            <div role="status" className="mx-4 mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 md:mx-6">
+              Cette ancienne notification n’enregistre pas l’identifiant du dossier. La rubrique correspondante est ouverte ; vérifiez la ligne à partir des détails affichés avant d’effectuer une action.
+            </div>
+          )}
           {children}
         </main>
         <BottomNav />
