@@ -96,19 +96,24 @@ export function MonProfil() {
       fd.append('photo', file)
       return api.post('/profile/photo', fd, { headers: { 'Content-Type': 'multipart/form-data' } })
     },
-    onSuccess: async () => {
+    onSuccess: async (res) => {
+      if (user) setUser({ ...user, photoUrl: res.data.data.photoUrl })
       await queryClient.invalidateQueries({ queryKey: ['my-profile'] })
     },
   })
 
   const deletePhoto = useMutation({
     mutationFn: async () => api.delete('/profile/photo'),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['my-profile'] }),
+    onSuccess: async () => {
+      if (user) setUser({ ...user, photoUrl: undefined })
+      await queryClient.invalidateQueries({ queryKey: ['my-profile'] })
+    },
   })
 
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
     if (file) uploadPhoto.mutate(file)
+    e.target.value = ''
   }
 
   function submitPwd(e: React.FormEvent) {

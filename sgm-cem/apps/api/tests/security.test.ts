@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import request from 'supertest'
+import fs from 'fs'
+import path from 'path'
+import { randomUUID } from 'crypto'
 import app from '../src/index'
 
 describe('Security headers', () => {
@@ -55,6 +58,28 @@ describe('Static /uploads — embarquable cross-origin (avatars)', () => {
     const res = await request(app).get('/uploads/avatars/inexistant.png')
     // 404 attendu (fichier absent) — c'est l'en-tête qui compte, posé avant express.static
     expect(res.headers['cross-origin-resource-policy']).toBe('cross-origin')
+  })
+
+  it('sert les photos depuis le volume avatars et laisse les autres fichiers privés', async () => {
+    const fileName = `avatar-test-${randomUUID()}.png`
+    const avatarDirectory = path.join(process.cwd(), 'uploads', 'avatars')
+    const avatarPath = path.join(avatarDirectory, fileName)
+    const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=', 'base64')
+    fs.mkdirSync(avatarDirectory, { recursive: true })
+    fs.writeFileSync(avatarPath, image)
+
+    try {
+      const res = await request(app).get(`/uploads/avatars/${fileName}`)
+      expect(res.status).toBe(200)
+      expect(res.headers['content-type']).toMatch(/^image\/png/)
+      expect(res.headers['cross-origin-resource-policy']).toBe('cross-origin')
+
+      const privateFile = await request(app).get('/uploads/ged/document-prive.pdf')
+      expect(privateFile.status).toBe(404)
+    } finally {
+      fs.unlinkSync(avatarPath)
+      try { fs.rmdirSync(avatarDirectory) } catch { /* d'autres avatars peuvent exister */ }
+    }
   })
 
   it('les routes /api conservent le CORP same-origin par défaut de helmet', async () => {

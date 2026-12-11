@@ -448,7 +448,7 @@ export function Membres() {
                     <tr key={m.id} className="border-b border-gray-50 hover:bg-[#1A6B1A]/4 transition-colors">
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-2.5">
-                          <Avatar name={m.user.fullName} size="sm" />
+                          <Avatar name={m.user.fullName} src={m.user.photoUrl} size="sm" />
                           <div>
                             <p className="font-medium text-gray-800">{m.user.fullName}</p>
                             <p className="text-xs text-gray-400 font-mono">{m.memberId}</p>

@@ -42,7 +42,7 @@ export async function computeDashboardStats(requestedYear?: number, requestedMon
       take: 10,
       orderBy: { createdAt: 'desc' },
       include: {
-        membre: { include: { user: { select: { fullName: true } } } },
+        membre: { include: { user: { select: { fullName: true, photoUrl: true } } } },
         rubrique: { select: { title: true, code: true } },
         collecteur: { select: { fullName: true } },
       }
@@ -56,7 +56,7 @@ export async function computeDashboardStats(requestedYear?: number, requestedMon
     prisma.contribution.findMany({
       where: { statut: 'CONFIRME', createdAt: periodFilter },
       include: {
-        membre: { include: { user: { select: { fullName: true } } } },
+        membre: { include: { user: { select: { fullName: true, photoUrl: true } } } },
         rubrique: { select: { id: true, code: true, title: true, targetAmount: true } },
       }
     }),
@@ -79,7 +79,7 @@ export async function computeDashboardStats(requestedYear?: number, requestedMon
     }
   }))
 
-  const topContributorsMap = new Map<string, { membreId: string; fullName: string; total: number; count: number }>()
+  const topContributorsMap = new Map<string, { membreId: string; fullName: string; photoUrl: string | null; total: number; count: number }>()
   const modeMap = new Map<string, { modePaiement: string; total: number; count: number }>()
   const rubriqueMap = new Map<string, { rubriqueId: string; code: string; title: string; targetAmount?: number; total: number; count: number }>()
 
@@ -91,6 +91,7 @@ export async function computeDashboardStats(requestedYear?: number, requestedMon
       const contributor = topContributorsMap.get(contribution.membreId) ?? {
         membreId: contribution.membreId,
         fullName: contribution.membre.user.fullName,
+        photoUrl: contribution.membre.user.photoUrl,
         total: 0,
         count: 0,
       }

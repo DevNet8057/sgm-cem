@@ -74,7 +74,7 @@ router.get('/', authenticate, requireLevel(2), async (req, res) => {
       skip,
       take: pageSize,
       include: {
-        membre: { include: { user: { select: { fullName: true } } } },
+        membre: { include: { user: { select: { fullName: true, photoUrl: true } } } },
         rubrique: { select: { title: true, code: true } },
         collecteur: { select: { fullName: true } },
       },
@@ -100,7 +100,7 @@ router.get('/validations', authenticate, requireLevel(2), async (req, res) => {
       ...(id && { id }),
     },
     include: {
-      membre: { include: { user: { select: { fullName: true } } } },
+      membre: { include: { user: { select: { fullName: true, photoUrl: true } } } },
       rubrique: { select: { title: true, code: true } },
       collecteur: { select: { fullName: true } },
     },
@@ -121,7 +121,7 @@ router.get('/litiges', authenticate, requireLevel(3), async (req, res) => {
   const contributions = await prisma.contribution.findMany({
     where: { statut: 'LITIGE', id: contributionIdFilter(req.query.id) },
     include: {
-      membre: { include: { user: { select: { fullName: true } } } },
+      membre: { include: { user: { select: { fullName: true, photoUrl: true } } } },
       rubrique: { select: { title: true, code: true } },
       collecteur: { select: { fullName: true } },
     },
@@ -264,7 +264,7 @@ router.post('/', authenticate, requireLevel(2), async (req, res) => {
       confirmedById: isDirectCash ? req.user!.userId : undefined,
     },
     include: {
-      membre: { include: { user: { select: { fullName: true } } } },
+      membre: { include: { user: { select: { fullName: true, photoUrl: true } } } },
       rubrique: { select: { title: true, code: true } },
       collecteur: { select: { fullName: true } },
     }
@@ -629,7 +629,7 @@ router.get('/:id/timeline', authenticate, requireLevel(2), async (req, res) => {
   const contribution = await prisma.contribution.findUnique({
     where: { id },
     include: {
-      membre: { include: { user: { select: { fullName: true } } } },
+      membre: { include: { user: { select: { fullName: true, photoUrl: true } } } },
       rubrique: { select: { title: true, code: true } },
       fundsTransfer: { select: { senderName: true, receiverName: true, status: true, createdAt: true, confirmedAt: true, refusedAt: true, cancelledAt: true, transferType: true } },
       bankDeposit: { select: { referenceBordereau: true, depositedByName: true, createdAt: true } },

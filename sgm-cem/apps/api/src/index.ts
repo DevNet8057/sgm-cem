@@ -51,10 +51,29 @@ app.use('/api', (_req, res, next) => {
   next()
 })
 
-// Les URL de reçu sont envoyées aux contributeurs et à WhatsApp. Seuls les
-// reçus sont publiés localement ; les documents GED restent derrière leurs
-// routes authentifiées dédiées.
-app.use('/uploads/receipts', express.static(path.join(process.cwd(), 'uploads', 'receipts')))
+// Les photos de profil et les reçus sont des fichiers publics. Les avatars
+// résident dans le volume uploads persistant ; les autres dossiers (GED, etc.)
+// ne sont jamais servis par une route statique.
+const allowCrossOriginImage = (_req: Request, res: Response, next: NextFunction) => {
+  res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin')
+  next()
+}
+app.use(
+  '/uploads/avatars',
+  allowCrossOriginImage,
+  express.static(path.join(process.cwd(), 'uploads', 'avatars'), {
+    dotfiles: 'deny',
+    index: false,
+    maxAge: '365d',
+    immutable: true,
+  })
+)
+// Les URL de reçu sont envoyées aux contributeurs et à WhatsApp.
+app.use(
+  '/uploads/receipts',
+  allowCrossOriginImage,
+  express.static(path.join(process.cwd(), 'uploads', 'receipts'))
+)
 
 const allowedOrigins = (process.env.APP_URL ?? 'http://localhost:3000')
   .split(',')

@@ -246,7 +246,7 @@ router.get('/transfers', authenticate, requireLevel(2), async (req, res) => {
       contributions: {
         select: {
           id: true, montant: true, modePaiement: true,
-          membre: { include: { user: { select: { fullName: true } } } },
+          membre: { include: { user: { select: { fullName: true, photoUrl: true } } } },
           rubrique: { select: { code: true, title: true } },
         },
       },

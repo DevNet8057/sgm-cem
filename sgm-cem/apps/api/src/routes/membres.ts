@@ -52,7 +52,7 @@ const importSchema = z.object({
 
 // ─── Include helper ───────────────────────────────────────────────────
 const MEMBRE_INCLUDE = {
-  user:   { select: { fullName: true, email: true, role: true } },
+  user:   { select: { fullName: true, email: true, role: true, photoUrl: true } },
   couple: { include: { user: { select: { fullName: true } } } },
 } as const
 

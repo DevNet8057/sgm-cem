@@ -363,7 +363,7 @@ export function Collecteurs() {
                       </td>
                       <td className="px-4 py-3 font-medium text-gray-800">
                         <div className="flex items-center gap-2">
-                          <Avatar name={c.membre?.user.fullName ?? '—'} size="xs" />
+                          <Avatar name={c.membre?.user.fullName ?? '—'} src={c.membre?.user.photoUrl} size="xs" />
                           <span>{c.membre?.user.fullName ?? '-'}</span>
                         </div>
                       </td>
@@ -412,7 +412,7 @@ interface BankDepositEntry {
     id: string
     montant: number
     modePaiement: string
-    membre?: { user: { fullName: string } }
+    membre?: { user: { fullName: string; photoUrl?: string | null } }
     rubrique?: { code: string; title: string }
   }>
 }
@@ -493,7 +493,7 @@ function BankDepositHistory() {
                 <tr key={c.id} className="border-b border-gray-50">
                   <td className="px-3 py-2 text-gray-800">
                     <div className="flex items-center gap-2">
-                      <Avatar name={c.membre?.user.fullName ?? '—'} size="xs" />
+                      <Avatar name={c.membre?.user.fullName ?? '—'} src={c.membre?.user.photoUrl} size="xs" />
                       <span>{c.membre?.user.fullName ?? '-'}</span>
                     </div>
                   </td>
@@ -661,7 +661,7 @@ function ContributionRow({ contribution, selected, onToggle }: {
       <td className="px-4 py-3"><input type="checkbox" checked={selected} onChange={onToggle} /></td>
       <td className="px-4 py-3 font-medium text-gray-800">
         <div className="flex items-center gap-2">
-          <Avatar name={contribution.membre?.user.fullName ?? '—'} size="xs" />
+          <Avatar name={contribution.membre?.user.fullName ?? '—'} src={contribution.membre?.user.photoUrl} size="xs" />
           <span>{contribution.membre?.user.fullName ?? '-'}</span>
         </div>
       </td>

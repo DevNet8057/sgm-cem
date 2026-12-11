@@ -42,7 +42,7 @@ export interface Membre {
   dateNaissance?: string
   isActive: boolean
   notes?: string
-  user: { fullName: string; email: string; role: UserRole }
+  user: { fullName: string; email: string; role: UserRole; photoUrl?: string | null }
 }
 
 export type RubriqueType = 'REGULIERE_MENSUELLE' | 'PONCTUELLE' | 'URGENTE'
@@ -100,7 +100,7 @@ export interface Contribution {
   netAmount?: number
   paymentUrl?: string
   createdAt: string
-  membre?: { user: { fullName: string } }
+  membre?: { user: { fullName: string; photoUrl?: string | null } }
   rubrique?: { title: string; code: string }
   collecteur?: { fullName: string }
   fundsTransfer?: FundsTransfer
@@ -316,12 +316,14 @@ export interface DashboardStats {
   topContributor: null | {
     membreId: string
     fullName: string
+    photoUrl: string | null
     total: number
     count: number
   }
   topContributors: Array<{
     membreId: string
     fullName: string
+    photoUrl: string | null
     total: number
     count: number
   }>

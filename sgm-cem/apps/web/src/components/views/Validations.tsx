@@ -179,7 +179,7 @@ export function Validations() {
                 >
                   <div className="flex min-w-0 items-start justify-between gap-3">
                     <div className="flex min-w-0 items-center gap-2.5">
-                      <Avatar name={c.membre?.user.fullName ?? '—'} size="sm" />
+                      <Avatar name={c.membre?.user.fullName ?? '—'} src={c.membre?.user.photoUrl} size="sm" />
                       <p className="min-w-0 break-words font-medium text-gray-800">{c.membre?.user.fullName ?? '-'}</p>
                     </div>
                     <p className="shrink-0 text-right font-mono font-bold text-[#1A6B1A]">{formatAmount(c.montant)}</p>
@@ -286,7 +286,7 @@ export function Validations() {
                   )}>
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-2.5">
-                        <Avatar name={c.membre?.user.fullName ?? '—'} size="sm" />
+                        <Avatar name={c.membre?.user.fullName ?? '—'} src={c.membre?.user.photoUrl} size="sm" />
                         <p className="font-medium text-gray-800">{c.membre?.user.fullName ?? '-'}</p>
                       </div>
                     </td>

@@ -137,7 +137,7 @@ export function Litiges() {
                   <tr key={c.id} data-focus-id={c.id} className={highlightedId === c.id ? 'border-b border-red-100 bg-red-50 ring-2 ring-inset ring-red-400' : 'border-b border-gray-50 hover:bg-red-50/30 transition-colors'}>
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-2.5">
-                        <Avatar name={c.membre?.user.fullName ?? '—'} size="sm" />
+                        <Avatar name={c.membre?.user.fullName ?? '—'} src={c.membre?.user.photoUrl} size="sm" />
                         <p className="font-medium text-gray-800">{c.membre?.user.fullName ?? '-'}</p>
                       </div>
                     </td>

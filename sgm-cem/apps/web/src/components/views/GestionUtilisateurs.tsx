@@ -223,7 +223,7 @@ export function GestionUtilisateurs() {
                   <tr key={u.id} className={cn('border-b border-gray-50 transition-colors', u.isActive ? 'hover:bg-gray-50/60' : 'bg-red-50/20 hover:bg-red-50/40')}>
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-2.5">
-                        <Avatar name={u.fullName} size="sm" />
+                        <Avatar name={u.fullName} src={u.photoUrl} size="sm" />
                         <div>
                           <p className="font-medium text-gray-800">{u.fullName}</p>
                           {u.mustChangePassword && (

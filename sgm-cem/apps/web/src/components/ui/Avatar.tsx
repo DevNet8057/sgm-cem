@@ -16,7 +16,7 @@ const SIZE_PX: Record<'xs' | 'sm' | 'md' | 'lg' | 'xl', number> = {
 interface AvatarProps {
   /** Nom complet de la personne — sert aux initiales ET à la couleur déterministe. */
   name: string
-  /** URL de photo optionnelle (pas encore utilisée en pratique — support futur). */
+  /** URL de photo optionnelle. */
   src?: string | null
   /** Taille prédéfinie ou taille en pixels. Défaut : 'sm' (32px). */
   size?: AvatarSize
@@ -26,10 +26,10 @@ interface AvatarProps {
 }
 
 export function Avatar({ name, src, size = 'sm', override, className }: AvatarProps) {
-  const [imgError, setImgError] = useState(false)
+  const [failedSrc, setFailedSrc] = useState<string | null>(null)
   const px = typeof size === 'number' ? size : SIZE_PX[size]
   const colors = override ?? avatarColorFromName(name)
-  const showImage = Boolean(src) && !imgError
+  const showImage = Boolean(src) && failedSrc !== src
 
   return (
     <span
@@ -47,12 +47,11 @@ export function Avatar({ name, src, size = 'sm', override, className }: AvatarPr
       }}
     >
       {showImage ? (
-        // pas de next/image ici : next.config.ts ne liste que localhost dans images.domains,
-        // une photoUrl de prod casserait le rendu (voir MonProfil.tsx qui fait pareil)
+        // Les photos viennent du stockage public des avatars, parfois sur une origine API distincte.
         <img
           src={src as string}
           alt=""
-          onError={() => setImgError(true)}
+          onError={() => setFailedSrc(src ?? null)}
           className="h-full w-full object-cover"
         />
       ) : (

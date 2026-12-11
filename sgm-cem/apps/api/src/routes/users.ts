@@ -24,7 +24,7 @@ router.get('/', authenticate, requireRole('ADMIN', 'DEVELOPER'), async (req, res
   const users = await prisma.user.findMany({
     select: {
       id: true, memberId: true, firstName: true, lastName: true,
-      fullName: true, email: true, phone: true, role: true,
+      fullName: true, email: true, phone: true, photoUrl: true, role: true,
       isActive: true, mustChangePassword: true, lastLoginAt: true,
       createdAt: true,
     },

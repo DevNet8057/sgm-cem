@@ -653,7 +653,7 @@ export function Contributions() {
                   )}>
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-2.5">
-                        <Avatar name={c.membre?.user.fullName ?? '—'} size="sm" />
+                        <Avatar name={c.membre?.user.fullName ?? '—'} src={c.membre?.user.photoUrl} size="sm" />
                         <p className="font-medium text-gray-800">{c.membre?.user.fullName ?? '-'}</p>
                       </div>
                     </td>
