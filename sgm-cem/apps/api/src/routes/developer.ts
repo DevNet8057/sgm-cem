@@ -8,6 +8,7 @@
 import { Router } from 'express'
 import { z } from 'zod'
 import jwt from 'jsonwebtoken'
+import Redis from 'ioredis'
 import { authenticate } from '../middleware/auth'
 import { requireDeveloper } from '../middleware/rbac'
 import { AppError } from '../middleware/errorHandler'
@@ -18,6 +19,7 @@ import { getYeliiWalletBalance } from '../services/yelii.service'
 import { verifySmtpConnection } from '../services/email'
 import { audit } from '../services/audit.service'
 import { setAuthCookies } from './auth'
+import { listSystemErrors } from '../services/system-events.service'
 
 const router = Router()
 const prisma = getPrisma()
@@ -26,6 +28,30 @@ const prisma = getPrisma()
 router.use(authenticate, requireDeveloper)
 
 const MASK = '••••••••'
+
+router.get('/system-health', async (_req, res) => {
+  const checks = { api: 'ok' as 'ok' | 'error', database: 'error' as 'ok' | 'error', redis: 'error' as 'ok' | 'error' }
+  try {
+    await prisma.$queryRaw`SELECT 1`
+    checks.database = 'ok'
+  } catch { /* le détail de connexion ne quitte pas l'API */ }
+
+  const redis = new Redis(process.env.REDIS_URL ?? 'redis://127.0.0.1:6379', {
+    lazyConnect: true,
+    connectTimeout: 2000,
+    commandTimeout: 2000,
+    maxRetriesPerRequest: 0,
+    retryStrategy: () => null,
+  })
+  try {
+    await redis.connect()
+    checks.redis = (await redis.ping()) === 'PONG' ? 'ok' : 'error'
+  } catch { /* le détail de connexion ne quitte pas l'API */ }
+  finally { redis.disconnect() }
+
+  res.setHeader('Cache-Control', 'no-store')
+  res.json({ success: true, data: { checkedAt: new Date().toISOString(), services: checks, recentErrors: listSystemErrors(15) } })
+})
 
 /** Récupère l'identité complète du développeur connecté (le JWT ne porte pas fullName). */
 async function getRequester(userId: string): Promise<{ id: string; fullName: string }> {

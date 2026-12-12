@@ -177,6 +177,46 @@ router.get('/me', authenticate, requireLevel(1), async (req, res) => {
   })
 })
 
+router.get('/me/dashboard-summary', authenticate, requireLevel(1), async (req, res) => {
+  const year = z.coerce.number().int().min(2000).max(2100).catch(new Date().getFullYear()).parse(req.query.year)
+  const membre = await prisma.membre.findFirst({ where: { userId: req.user!.userId }, select: { id: true } })
+  if (!membre) throw new AppError('NOT_FOUND', 'Profil membre introuvable pour ce compte', 404)
+  const start = new Date(year, 0, 1)
+  const end = new Date(year + 1, 0, 1)
+  const period = { gte: start, lt: end }
+  const [monthly, statuses] = await Promise.all([
+    Promise.all(Array.from({ length: 12 }, async (_, index) => {
+      const from = new Date(year, index, 1)
+      const to = new Date(year, index + 1, 1)
+      const result = await prisma.contribution.aggregate({
+        where: { membreId: membre.id, statut: 'CONFIRME', createdAt: { gte: from, lt: to } },
+        _sum: { montant: true },
+        _count: { _all: true },
+      })
+      return { month: index + 1, total: result._sum.montant ?? 0, count: result._count._all }
+    })),
+    prisma.contribution.groupBy({
+      by: ['statut'],
+      where: { membreId: membre.id, createdAt: period, statut: { in: ['CONFIRME', 'EN_ATTENTE_CONFIRMATION', 'LITIGE'] } },
+      _sum: { montant: true },
+      _count: { _all: true },
+    }),
+  ])
+  const confirmed = statuses.find(item => item.statut === 'CONFIRME')
+  const pending = statuses.find(item => item.statut === 'EN_ATTENTE_CONFIRMATION')
+  const disputes = statuses.find(item => item.statut === 'LITIGE')
+  res.setHeader('Cache-Control', 'no-store')
+  res.json({ success: true, data: {
+    year,
+    yearTotal: confirmed?._sum.montant ?? 0,
+    yearCount: confirmed?._count._all ?? 0,
+    pendingCount: pending?._count._all ?? 0,
+    disputeCount: disputes?._count._all ?? 0,
+    monthly,
+    currentMonthTotal: monthly[new Date().getMonth()]?.total ?? 0,
+  } })
+})
+
 /**
  * GET /api/contributions/me/balance
  * Solde restant dû du MEMBRE connecté, par rubrique ouverte — alimente les

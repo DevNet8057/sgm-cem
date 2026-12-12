@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Check, Copy, Edit3, KeyRound, LogIn, Plus, RefreshCw, Shield,
-  ToggleLeft, ToggleRight, UserCog, Users, X,
+  ToggleLeft, ToggleRight, Trash2, UserCog, Users, X,
 } from 'lucide-react'
 import api from '@/lib/api'
 import { cn, formatDate, ROLE_LABELS } from '@/lib/utils'
@@ -82,6 +82,15 @@ export function GestionUtilisateurs() {
   const toggleActive = useMutation({
     mutationFn: async (id: string) => api.patch(`/users/${id}/toggle-active`),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['users'] }),
+    onError: showApiError,
+  })
+
+  const removeUser = useMutation({
+    mutationFn: async (id: string) => api.delete(`/users/${id}`),
+    onSuccess: async () => {
+      setError('')
+      await queryClient.invalidateQueries({ queryKey: ['users'] })
+    },
     onError: showApiError,
   })
 
@@ -272,7 +281,10 @@ export function GestionUtilisateurs() {
                         </button>
                         <button
                           title={u.isActive ? 'Désactiver' : 'Activer'}
-                          onClick={() => toggleActive.mutate(u.id)}
+                          onClick={() => {
+                            const action = u.isActive ? 'Bloquer' : 'Réactiver'
+                            if (window.confirm(`${action} l'accès de ${u.fullName} ?${u.isActive ? '\n\nSes sessions actives seront fermées.' : ''}`)) toggleActive.mutate(u.id)
+                          }}
                           className={cn(
                             'w-7 h-7 flex items-center justify-center rounded-[7px] border transition-colors',
                             u.isActive
@@ -281,6 +293,18 @@ export function GestionUtilisateurs() {
                           )}>
                           {u.isActive ? <ToggleRight size={12} /> : <ToggleLeft size={12} />}
                         </button>
+                        {(isDeveloper || u.role !== 'DEVELOPER') && u.id !== currentUser?.id && (
+                          <button
+                            title="Supprimer si aucune donnée historique n'est liée"
+                            onClick={() => {
+                              if (window.confirm(`Supprimer définitivement le compte de ${u.fullName} ?\n\nUn compte associé à des membres, paiements ou journaux d'audit sera refusé. Dans ce cas, utilisez « Bloquer » pour préserver l'historique.`)) removeUser.mutate(u.id)
+                            }}
+                            disabled={removeUser.isPending}
+                            className="w-7 h-7 flex items-center justify-center rounded-[7px] border border-red-200 text-red-500 hover:bg-red-50 disabled:opacity-50"
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -290,6 +314,8 @@ export function GestionUtilisateurs() {
           </table>
         </div>
       </div>
+
+      {error && <p role="alert" className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
 
       {/* Modal création */}
       <Modal open={showCreate} onClose={() => { setShowCreate(false); setError('') }}

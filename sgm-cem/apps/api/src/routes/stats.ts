@@ -1,7 +1,9 @@
 import { Router } from 'express'
 import { PrismaClient } from '@prisma/client'
+import { z } from 'zod'
 import { authenticate } from '../middleware/auth'
 import { requireLevel } from '../middleware/rbac'
+import { requireRole } from '../middleware/rbac'
 import { generateFinancialReportPdf } from '../services/financial-report'
 
 const router = Router()
@@ -38,7 +40,7 @@ export async function computeDashboardStats(requestedYear?: number, requestedMon
       _count: true,
     }),
     prisma.contribution.findMany({
-      where: { createdAt: periodFilter },
+      where: { createdAt: periodFilter, statut: { in: ['CONFIRME', 'EN_ATTENTE_CONFIRMATION', 'LITIGE'] } },
       take: 10,
       orderBy: { createdAt: 'desc' },
       include: {
@@ -185,6 +187,74 @@ router.get('/dashboard', authenticate, requireLevel(3), async (req, res) => {
   const month = Number.isInteger(rawMonth) && rawMonth >= 1 && rawMonth <= 12 ? rawMonth : undefined
   const data = await computeDashboardStats(year, month)
   res.json({ success: true, data })
+})
+
+const LIEUX_DE_CULTE = ['TEMPLE', 'MVOG_BETSI', 'BISCUITERIE', 'OBILI', 'SCIENCES', 'POLYTECHNIQUE'] as const
+
+router.get('/annexes', authenticate, requireLevel(3), async (_req, res) => {
+  const groups = await prisma.membre.groupBy({
+    by: ['groupe'],
+    where: { isActive: true },
+    _count: { _all: true },
+    orderBy: { groupe: 'asc' },
+  })
+  const counts = new Map(groups.map(item => [item.groupe, item._count._all]))
+  res.json({ success: true, data: LIEUX_DE_CULTE.map(lieu => ({ lieu, membres: counts.get(lieu) ?? 0 })) })
+})
+
+router.get('/financial-objectives', authenticate, requireLevel(4), async (req, res) => {
+  const year = z.coerce.number().int().min(2000).max(2100).catch(new Date().getFullYear()).parse(req.query.year)
+  const start = new Date(year, 0, 1)
+  const end = new Date(year + 1, 0, 1)
+  const rubriques = await prisma.rubrique.findMany({
+    where: { fiscalYear: year, targetAmount: { not: null } },
+    select: { id: true, code: true, title: true, targetAmount: true },
+    orderBy: { title: 'asc' },
+  })
+  const totals = rubriques.length ? await prisma.contribution.groupBy({
+    by: ['rubriqueId'],
+    where: { rubriqueId: { in: rubriques.map(item => item.id) }, statut: 'CONFIRME', createdAt: { gte: start, lt: end } },
+    _sum: { montant: true },
+  }) : []
+  const collectedByRubrique = new Map(totals.map(item => [item.rubriqueId, item._sum.montant ?? 0]))
+  const items = rubriques.map(item => ({
+    ...item,
+    targetAmount: item.targetAmount ?? 0,
+    collected: collectedByRubrique.get(item.id) ?? 0,
+    percent: item.targetAmount ? Math.round((collectedByRubrique.get(item.id) ?? 0) / item.targetAmount * 100) : 0,
+  }))
+  const target = items.reduce((sum, item) => sum + item.targetAmount, 0)
+  const collected = items.reduce((sum, item) => sum + item.collected, 0)
+  res.json({ success: true, data: { year, target, collected, percent: target ? Math.round(collected / target * 100) : 0, items } })
+})
+
+router.get('/admin-summary', authenticate, requireRole('ADMIN', 'DEVELOPER'), async (_req, res) => {
+  const now = new Date()
+  const onlineSince = new Date(now.getTime() - 90_000)
+  const yearStart = new Date(now.getFullYear(), 0, 1)
+  const [users, sessions, cancelledTransfers, recentActions] = await Promise.all([
+    prisma.user.groupBy({ by: ['isActive', 'role'], _count: { _all: true } }),
+    prisma.activitySession.findMany({
+      where: { endedAt: null, authExpiresAt: { gte: now }, lastSeenAt: { gte: onlineSince } },
+      select: { userId: true },
+    }),
+    prisma.fundsTransfer.count({ where: { status: 'CANCELLED', cancelledAt: { gte: yearStart } } }),
+    prisma.auditLog.findMany({
+      take: 8,
+      orderBy: { createdAt: 'desc' },
+      select: { id: true, userName: true, action: true, entityType: true, createdAt: true },
+    }),
+  ])
+  const activeUsers = users.filter(item => item.isActive).reduce((sum, item) => sum + item._count._all, 0)
+  const inactiveUsers = users.filter(item => !item.isActive).reduce((sum, item) => sum + item._count._all, 0)
+  res.json({ success: true, data: {
+    totalUsers: activeUsers + inactiveUsers,
+    activeUsers,
+    inactiveUsers,
+    onlineUsers: new Set(sessions.map(item => item.userId)).size,
+    cancelledTransfers,
+    recentActions: recentActions.map(item => ({ ...item, createdAt: item.createdAt.toISOString() })),
+  } })
 })
 
 /**

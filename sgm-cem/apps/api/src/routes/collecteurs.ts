@@ -2,7 +2,7 @@ import { Router } from 'express'
 import { z } from 'zod'
 import { PrismaClient } from '@prisma/client'
 import { authenticate } from '../middleware/auth'
-import { requireLevel } from '../middleware/rbac'
+import { requireLevel, requireRole } from '../middleware/rbac'
 import { AppError } from '../middleware/errorHandler'
 
 const router = Router()
@@ -17,6 +17,51 @@ const transferSchema = z.object({
 const claimSchema = z.object({
   contributionIds: z.array(z.string()).min(1).max(100),
   note: z.string().max(500).optional(),
+})
+
+router.get('/dashboard-summary', authenticate, requireRole('COLLECTEUR'), async (req, res) => {
+  const year = z.coerce.number().int().min(2000).max(2100).catch(new Date().getFullYear()).parse(req.query.year)
+  const yearStart = new Date(year, 0, 1)
+  const yearEnd = new Date(year + 1, 0, 1)
+  const collecteurId = req.user!.userId
+  const [monthly, statuses, recent] = await Promise.all([
+    Promise.all(Array.from({ length: 12 }, async (_, index) => {
+      const from = new Date(year, index, 1)
+      const to = new Date(year, index + 1, 1)
+      const result = await prisma.contribution.aggregate({
+        where: { collecteurId, createdAt: { gte: from, lt: to }, statut: 'CONFIRME' },
+        _sum: { montant: true },
+        _count: { _all: true },
+      })
+      return { month: index + 1, total: result._sum.montant ?? 0, count: result._count._all }
+    })),
+    prisma.contribution.groupBy({
+      by: ['statut'],
+      where: { collecteurId, createdAt: { gte: yearStart, lt: yearEnd } },
+      _sum: { montant: true },
+      _count: { _all: true },
+    }),
+    prisma.contribution.findMany({
+      where: { collecteurId },
+      take: 8,
+      orderBy: { createdAt: 'desc' },
+      select: { id: true, montant: true, statut: true, createdAt: true, rubrique: { select: { code: true, title: true } } },
+    }),
+  ])
+  const total = statuses.reduce((sum, item) => sum + (item._sum.montant ?? 0), 0)
+  const countFor = (status: string) => statuses.find(item => item.statut === status)?._count._all ?? 0
+  res.setHeader('Cache-Control', 'no-store')
+  res.json({ success: true, data: {
+    year,
+    monthly,
+    yearTotalConfirmed: monthly.reduce((sum, item) => sum + item.total, 0),
+    yearConfirmedCount: monthly.reduce((sum, item) => sum + item.count, 0),
+    totalInYear: total,
+    pendingCount: countFor('EN_ATTENTE_CONFIRMATION'),
+    confirmedCount: countFor('CONFIRME'),
+    disputeCount: countFor('LITIGE'),
+    recent,
+  } })
 })
 
 router.get('/', authenticate, requireLevel(2), async (req, res) => {

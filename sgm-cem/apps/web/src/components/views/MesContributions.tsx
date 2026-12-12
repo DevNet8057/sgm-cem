@@ -7,6 +7,8 @@ import api from '@/lib/api'
 import { cn, formatAmount, formatDate, MODE_PAIEMENT_LABELS } from '@/lib/utils'
 import { useAuthStore } from '@/store/authStore'
 import { Button } from '@/components/ui/Button'
+import { Alert, Card, Empty, Skeleton, Tag } from 'antd'
+import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { SkeletonTableRow } from '@/components/ui/Skeleton'
 import { StatusBadge } from '@/components/ui/StatusBadge'
 import { EmptyState } from '@/components/ui/EmptyState'
@@ -23,6 +25,13 @@ export function MesContributions() {
   const [montantMin, setMontantMin] = useState('')
   const [montantMax, setMontantMax] = useState('')
   const [payingFor, setPayingFor] = useState<{ rubriqueId?: string; montant?: number } | null>(null)
+  const currentYear = new Date().getFullYear()
+
+  const { data: memberDashboard } = useQuery<{ year: number; yearTotal: number; yearCount: number; pendingCount: number; disputeCount: number; currentMonthTotal: number; monthly: Array<{ month: number; total: number; count: number }> }>({
+    queryKey: ['member-dashboard-summary', currentYear],
+    queryFn: async () => (await api.get('/contributions/me/dashboard-summary', { params: { year: currentYear } })).data.data,
+    refetchInterval: 60000,
+  })
 
   // Mêmes queryKeys que RubriquesMembre.tsx : react-query dédoublonne la requête
   // si le membre visite les deux vues, sans logique de cache à maintenir ici.
@@ -66,6 +75,8 @@ export function MesContributions() {
 
     return { urgent, calm, total: items.length }
   }, [openRubriques, balances])
+  const unpaid = (balances ?? []).filter(balance => balance.dueAmount != null && balance.remainingAmount != null && balance.remainingAmount > 0)
+  const amountDue = unpaid.reduce((sum, balance) => sum + (balance.remainingAmount ?? 0), 0)
 
   const targetId = useNotificationTarget('mes-contributions')
   const { data, isLoading } = useQuery({
@@ -88,7 +99,6 @@ export function MesContributions() {
     c.rubrique?.title.toLowerCase().includes(search.toLowerCase())
   )
 
-  const totalConfirmed = contributions.filter(c => c.statut === 'CONFIRME').reduce((s, c) => s + c.montant, 0)
   const hasAmountFilter = montantMin !== '' || montantMax !== ''
   // filtered (pas contributions) : c'est la liste réellement rendue dans le DOM
   // (data-focus-id posé sur ces éléments) — comparer à la liste brute ferait
@@ -131,16 +141,40 @@ export function MesContributions() {
         onContribute={(rubriqueId, montant) => setPayingFor({ rubriqueId, montant })}
       />
 
+      <div className={`mb-5 rounded-[14px] border p-4 ${loadingRubriques || !balances ? 'border-slate-200 bg-white' : unpaid.length ? 'border-amber-200 bg-amber-50' : 'border-green-200 bg-green-50'}`}>
+        <div className="flex items-start gap-3">
+          <span className={`mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${unpaid.length ? 'bg-amber-100 text-amber-700' : 'bg-green-100 text-green-700'}`}>{unpaid.length ? '!' : '✓'}</span>
+          <div className="min-w-0 flex-1">
+            <p className={`font-semibold ${unpaid.length ? 'text-amber-900' : 'text-green-900'}`}>{loadingRubriques || !balances ? 'Vérification de votre situation…' : unpaid.length ? 'Contribution(s) prévue(s) à compléter' : 'À jour des cotisations prévues'}</p>
+            <p className="mt-0.5 text-sm text-slate-600">{unpaid.length ? `${formatAmount(amountDue)} restant sur ${unpaid.length} rubrique(s) ouverte(s). Les contributions libres ou volontaires sont affichées séparément.` : 'Aucun solde restant sur les rubriques ouvertes avec un montant défini.'}</p>
+          </div>
+          <Tag color={unpaid.length ? 'gold' : 'green'}>{unpaid.length ? 'À compléter' : 'À jour'}</Tag>
+        </div>
+      </div>
+
       {/* Summary cards */}
       <div className="grid grid-cols-2 md:grid-cols-3 gap-3 mb-5">
         <SummaryCard label="Total enregistrées" value={String(pagination?.total ?? 0)} color="#1A6B1A" bg="#E8F5E8" />
-        <SummaryCard label="Montant confirmé" value={formatAmount(totalConfirmed)} color="#2563EB" bg="#EFF6FF" />
-        <SummaryCard
-          label="En attente"
-          value={String(contributions.filter(c => c.statut === 'EN_ATTENTE_CONFIRMATION').length)}
-          color="#F59E0B" bg="#FEFCE8"
-        />
+        <SummaryCard label="Confirmé ce mois" value={formatAmount(memberDashboard?.currentMonthTotal ?? 0)} color="#2563EB" bg="#EFF6FF" />
+        <SummaryCard label={`Confirmé en ${currentYear}`} value={formatAmount(memberDashboard?.yearTotal ?? 0)} color="#1A6B1A" bg="#E8F5E8" />
+        <SummaryCard label="En attente" value={String(memberDashboard?.pendingCount ?? 0)} color="#F59E0B" bg="#FEFCE8" />
+        <SummaryCard label="En litige" value={String(memberDashboard?.disputeCount ?? 0)} color="#DC2626" bg="#FEF2F2" />
       </div>
+
+      <Card title={<span className="font-display font-semibold text-[#0F4A0F]">Mes contributions sur l’année {currentYear}</span>} className="mb-5 shadow-sm">
+        {!memberDashboard ? <Skeleton active paragraph={{ rows: 4 }} /> : memberDashboard.monthly.every(item => item.total === 0) ? <Empty description="Aucune contribution confirmée cette année" /> : (
+          <ResponsiveContainer width="100%" height={220}>
+            <AreaChart data={memberDashboard.monthly.map(item => ({ ...item, label: new Date(currentYear, item.month - 1, 1).toLocaleDateString('fr-FR', { month: 'short' }) }))}>
+              <defs><linearGradient id="memberAmountFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#1A6B1A" stopOpacity={0.3} /><stop offset="100%" stopColor="#1A6B1A" stopOpacity={0.02} /></linearGradient></defs>
+              <CartesianGrid strokeDasharray="3 3" stroke="#E5E7EB" />
+              <XAxis dataKey="label" tick={{ fontSize: 11 }} axisLine={false} tickLine={false} />
+              <YAxis hide />
+              <Tooltip formatter={(value: number) => [formatAmount(value), 'Confirmé']} />
+              <Area type="monotone" dataKey="total" stroke="#1A6B1A" strokeWidth={3} fill="url(#memberAmountFill)" />
+            </AreaChart>
+          </ResponsiveContainer>
+        )}
+      </Card>
 
       {/* Search + filtre montant */}
       <div className="mb-4 space-y-2">

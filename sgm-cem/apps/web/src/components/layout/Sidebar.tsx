@@ -29,7 +29,7 @@ const NAV_ITEMS = [
   // ── Membres ─────────────────────────────────────────────────────────
   { id: 'membres',         label: 'Membres',             icon: Users,           section: 'MEMBRES',      minLevel: 2, excludeRoles: ['COLLECTEUR', 'MEMBRE'] },
   // ── Membre : vue perso ───────────────────────────────────────────────
-  { id: 'mes-contributions', label: 'Mes Contributions', icon: CardIcon,        section: 'MON_ESPACE',   roles: ['MEMBRE'] },
+  { id: 'mes-contributions', label: 'Mes Contributions', icon: CardIcon,        section: 'MON_ESPACE',   minLevel: 1 },
   // ── Gestion ─────────────────────────────────────────────────────────
   { id: 'ged',             label: 'GED Commissions',     icon: Archive,         section: 'GESTION',      minLevel: 2, excludeRoles: ['COLLECTEUR', 'MEMBRE'] },
   { id: 'prestations',     label: 'Prestations',         icon: Briefcase,       section: 'GESTION',      minLevel: 2, excludeRoles: ['COLLECTEUR', 'MEMBRE'] },

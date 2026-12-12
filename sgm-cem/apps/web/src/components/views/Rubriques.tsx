@@ -1,5 +1,5 @@
 'use client'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, Archive, Bell, Edit3, FolderOpen, Lock, Plus, Search, Unlock, X } from 'lucide-react'
 import api from '@/lib/api'
@@ -9,6 +9,7 @@ import { StatusBadge } from '@/components/ui/StatusBadge'
 import { SkeletonCard } from '@/components/ui/Skeleton'
 import { EmptyState } from '@/components/ui/EmptyState'
 import type { Rubrique, RubriqueStatut } from '@/types'
+import { useAppStore } from '@/store/appStore'
 
 const emptyForm = {
   code: '',
@@ -30,6 +31,7 @@ type RubriqueForm = typeof emptyForm
 
 export function Rubriques() {
   const queryClient = useQueryClient()
+  const { rubriqueSearchFilter, setRubriqueSearchFilter } = useAppStore()
   const [search,       setSearch]       = useState('')
   const [filterType,   setFilterType]   = useState('')
   const [filterStatut, setFilterStatut] = useState('')
@@ -37,6 +39,12 @@ export function Rubriques() {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [form, setForm] = useState<RubriqueForm>(emptyForm)
   const [error, setError] = useState('')
+
+  useEffect(() => {
+    if (!rubriqueSearchFilter) return
+    setSearch(rubriqueSearchFilter)
+    setRubriqueSearchFilter(null)
+  }, [rubriqueSearchFilter, setRubriqueSearchFilter])
 
   const { data, isLoading } = useQuery<Rubrique[]>({
     queryKey: ['rubriques'],

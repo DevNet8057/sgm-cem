@@ -1,5 +1,5 @@
 'use client'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Download, Edit3, FileUp, Heart, HeartOff,
@@ -12,6 +12,7 @@ import { StatusBadge } from '@/components/ui/StatusBadge'
 import { SkeletonTableRow } from '@/components/ui/Skeleton'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { Avatar } from '@/components/ui/Avatar'
+import { useAppStore } from '@/store/appStore'
 import type { Membre } from '@/types'
 
 const GROUPES    = ['TEMPLE', 'MVOG_BETSI', 'BISCUITERIE', 'OBILI', 'SCIENCES', 'POLYTECHNIQUE']
@@ -19,8 +20,8 @@ const CATEGORIES = ['MCE_EN_SERVICE', 'ENFANTS', 'DIASPORA']
 const STATUTS    = ['EN_OBSERVATION', 'EN_SUIVI', 'FIN_DE_SUIVI', 'DIASPORA']
 const PROFILS    = ['TRAVAILLEUR', 'ETUDIANT', 'COUPLE']
 
-const GROUPE_LABELS: Record<string, string> = {
-  TEMPLE: 'Temple', MVOG_BETSI: 'Mvog Betsi', BISCUITERIE: 'Biscuiterie',
+export const GROUPE_LABELS: Record<string, string> = {
+  TEMPLE: 'Temple de Melen', MVOG_BETSI: 'Mvog-Betsi', BISCUITERIE: 'Biscuiterie',
   OBILI: 'Obili', SCIENCES: 'Sciences', POLYTECHNIQUE: 'Polytechnique',
 }
 
@@ -42,6 +43,8 @@ const emptyForm = {
 type MemberForm = typeof emptyForm
 
 export function Membres() {
+  const lieuDemandé = useAppStore(state => state.membreLieuFilter)
+  const setLieuDemandé = useAppStore(state => state.setMembreLieuFilter)
   const queryClient = useQueryClient()
   const [search,          setSearch]          = useState('')
   const [filterGroupe,    setFilterGroupe]    = useState('')
@@ -77,6 +80,13 @@ export function Membres() {
   const membres: Membre[]   = data?.data ?? []
   const pagination           = data?.pagination
   const parsedImport         = useMemo(() => parseCsv(csv), [csv])
+
+  useEffect(() => {
+    if (!lieuDemandé) return
+    setFilterGroupe(lieuDemandé)
+    setPage(1)
+    setLieuDemandé(null)
+  }, [lieuDemandé, setLieuDemandé])
 
   const createMembre = useMutation({
     mutationFn: async () => api.post('/membres', serializeForm(form)),
@@ -234,7 +244,7 @@ export function Membres() {
 
           <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
             <Select label="Catégorie"       value={form.categorie}       onChange={v => setForm(f => ({ ...f, categorie: v }))}       options={CATEGORIES} />
-            <Select label="Groupe"          value={form.groupe}          onChange={v => setForm(f => ({ ...f, groupe: v }))}          options={GROUPES} />
+            <Select label="Lieu de culte affecté" value={form.groupe} onChange={v => setForm(f => ({ ...f, groupe: v }))} options={GROUPES.map(value => GROUPE_LABELS[value] ? { value, label: GROUPE_LABELS[value] } : value)} />
             <Select label="Statut"          value={form.statut}          onChange={v => setForm(f => ({ ...f, statut: v }))}          options={STATUTS} />
             <Select label="Profil financier" value={form.profilFinancier} onChange={v => setForm(f => ({ ...f, profilFinancier: v }))} options={PROFILS} />
           </div>
@@ -428,7 +438,7 @@ export function Membres() {
           <table className="w-full text-sm table-mobile-cards">
             <thead>
               <tr className="border-b border-gray-100 bg-gray-50/50">
-                {['Membre', 'Groupe', 'Catégorie', 'Profil', 'Couple', 'Statut', 'Adhésion', 'Action'].map(col => (
+                {['Membre', 'Lieu de culte', 'Catégorie', 'Profil', 'Couple', 'Statut', 'Adhésion', 'Action'].map(col => (
                   <th key={col} className="px-4 py-3 text-left text-xs font-semibold text-gray-500">{col}</th>
                 ))}
               </tr>
@@ -455,7 +465,7 @@ export function Membres() {
                           </div>
                         </div>
                       </td>
-                      <td className="px-4 py-3 text-xs text-gray-600" data-label="Groupe">{GROUPE_LABELS[m.groupe] ?? m.groupe}</td>
+                      <td className="px-4 py-3 text-xs text-gray-600" data-label="Lieu de culte">{GROUPE_LABELS[m.groupe] ?? m.groupe}</td>
                       <td className="px-4 py-3 text-xs text-gray-500" data-label="Catégorie">{m.categorie.replace(/_/g, ' ')}</td>
                       <td className="px-4 py-3 text-xs text-gray-500" data-label="Profil">{m.profilFinancier}</td>
                       <td className="px-4 py-3 text-xs" data-label="Couple">
@@ -616,14 +626,18 @@ function Input({ label, value, onChange, type='text', required }: {
 }
 
 function Select({ label, value, onChange, options }: {
-  label: string; value: string; onChange: (v: string) => void; options: string[]
+  label: string; value: string; onChange: (v: string) => void; options: Array<string | { value: string; label: string }>
 }) {
   return (
     <label className={cn('block')}>
       <span className="text-xs font-semibold text-gray-600">{label}</span>
       <select value={value} onChange={e => onChange(e.target.value)}
         className="mt-1 w-full px-3 py-2 border border-gray-200 rounded-[10px] text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#1A6B1A]/30">
-        {options.map(o => <option key={o} value={o}>{o.replace(/_/g, ' ')}</option>)}
+        {options.map(option => {
+          const optionValue = typeof option === 'string' ? option : option.value
+          const optionLabel = typeof option === 'string' ? option.replace(/_/g, ' ') : option.label
+          return <option key={optionValue} value={optionValue}>{optionLabel}</option>
+        })}
       </select>
     </label>
   )

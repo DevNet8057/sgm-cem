@@ -5,8 +5,8 @@ import { useQuery } from '@tanstack/react-query'
 import { Alert, Button, Card, Empty, Progress, Segmented, Select, Skeleton, Statistic, Tag } from 'antd'
 import { motion } from 'framer-motion'
 import {
-  AlertTriangle, CheckCircle2, CreditCard, Crown, FileText, FolderOpen,
-  TrendingUp, Users, Wallet,
+  AlertTriangle, Building2, CheckCircle2, CreditCard, Database, FileText,
+  FolderOpen, Server, ShieldAlert, TrendingUp, Users, Wallet,
 } from 'lucide-react'
 import {
   Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Pie, PieChart,
@@ -15,15 +15,21 @@ import {
 import api from '@/lib/api'
 import { ActivityCard } from '@/components/ui/ActivityCard'
 import { Avatar } from '@/components/ui/Avatar'
-import { formatAmount, MODE_PAIEMENT_LABELS } from '@/lib/utils'
+import { formatAmount, formatDateTime, MODE_PAIEMENT_LABELS } from '@/lib/utils'
 import { useAppStore } from '@/store/appStore'
 import { useAuthStore } from '@/store/authStore'
 import type { CollecteursResponse, Contribution, DashboardStats, ModePaiement } from '@/types'
+import { GROUPE_LABELS } from './Membres'
 
 interface MonthlyStat {
   month: number; label: string; total: number; count: number
   pending: number; litiges: number; confirmationRate: number
 }
+
+interface AnnexSummary { lieu: string; membres: number }
+interface FinancialObjectives { year: number; target: number; collected: number; percent: number; items: Array<{ id: string; code: string; title: string; targetAmount: number; collected: number; percent: number }> }
+interface AdminSummary { totalUsers: number; activeUsers: number; inactiveUsers: number; onlineUsers: number; cancelledTransfers: number; recentActions: Array<{ id: string; userName: string; action: string; entityType: string; createdAt: string }> }
+interface DeveloperHealth { checkedAt: string; services: { api: 'ok' | 'error'; database: 'ok' | 'error'; redis: 'ok' | 'error' }; recentErrors: Array<{ id: string; occurredAt: string; method: string; path: string; statusCode: number; code: string; message: string }> }
 
 const MODE_COLORS: Record<ModePaiement, string> = {
   ESPECES: '#16A34A', MTN_MOMO: '#F5C400', ORANGE_MONEY: '#F97316', YELII: '#7E22CE',
@@ -47,9 +53,13 @@ const MONTH_OPTIONS = [
 ]
 
 export function Dashboard() {
-  const { setActiveView, navigateToNotification } = useAppStore()
+  const { setActiveView, setMembreLieuFilter } = useAppStore()
   const { user } = useAuthStore()
   const canSeeFundsHolders = user?.role === 'TRESORIER' || user?.role === 'ADMIN' || user?.role === 'DEVELOPER'
+  const canSeeAnnexes = ['RESPONSABLE', 'ADJOINT_RESPONSABLE', 'ADMIN', 'DEVELOPER'].includes(user?.role ?? '')
+  const canSeeObjectives = ['TRESORIER', 'ADMIN', 'DEVELOPER'].includes(user?.role ?? '')
+  const canSeeAdminSummary = user?.role === 'ADMIN' || user?.role === 'DEVELOPER'
+  const isDeveloper = user?.role === 'DEVELOPER'
   const currentYear = new Date().getFullYear()
   const [year, setYear] = useState(currentYear)
   const [month, setMonth] = useState(String(new Date().getMonth() + 1))
@@ -74,9 +84,33 @@ export function Dashboard() {
     enabled: canSeeFundsHolders,
     refetchInterval: 30000,
   })
+  const annexesQuery = useQuery<AnnexSummary[]>({
+    queryKey: ['dashboard-annexes'],
+    queryFn: async () => (await api.get('/stats/annexes')).data.data,
+    enabled: canSeeAnnexes,
+    refetchInterval: 60000,
+  })
+  const objectivesQuery = useQuery<FinancialObjectives>({
+    queryKey: ['financial-objectives', year],
+    queryFn: async () => (await api.get('/stats/financial-objectives', { params: { year } })).data.data,
+    enabled: canSeeObjectives,
+    refetchInterval: 60000,
+  })
+  const adminSummaryQuery = useQuery<AdminSummary>({
+    queryKey: ['admin-dashboard-summary'],
+    queryFn: async () => (await api.get('/stats/admin-summary')).data.data,
+    enabled: canSeeAdminSummary,
+    refetchInterval: 30000,
+  })
+  const developerHealthQuery = useQuery<DeveloperHealth>({
+    queryKey: ['developer-system-health'],
+    queryFn: async () => (await api.get('/developer/system-health')).data.data,
+    enabled: isDeveloper,
+    refetchInterval: 30000,
+  })
 
   const stats = statsQuery.data
-  const monthlyData = monthlyQuery.data ?? []
+  const monthlyData = useMemo(() => monthlyQuery.data ?? [], [monthlyQuery.data])
   const monthlyTotal = useMemo(() => monthlyData.reduce((sum, item) => sum + item.total, 0), [monthlyData])
   const years = Array.from({ length: 7 }, (_, index) => currentYear - 4 + index)
   const motionProps = { initial: { opacity: 0, y: 12 }, animate: { opacity: 1, y: 0 }, transition: { duration: 0.35 } }
@@ -111,14 +145,25 @@ export function Dashboard() {
         <Alert showIcon type="error" message="Impossible de charger le tableau de bord" description="Vérifiez votre connexion puis réessayez." action={<Button size="small" onClick={() => { void statsQuery.refetch(); void monthlyQuery.refetch() }}>Réessayer</Button>} />
       )}
 
+      {['RESPONSABLE', 'ADJOINT_RESPONSABLE', 'TRESORIER', 'ADMIN', 'DEVELOPER'].includes(user?.role ?? '') && (stats?.pendingConfirmations ?? 0) > 0 && (
+        <Alert showIcon type="warning" message={`${stats?.pendingConfirmations} validation(s) attendent une action`} description="Ouvrez la file de validation pour examiner les paiements en attente." action={<Button size="small" onClick={() => setActiveView('validations')}>Traiter maintenant</Button>} />
+      )}
+
+      {canSeeAdminSummary && <AdminOverviewPanel data={adminSummaryQuery.data} isLoading={adminSummaryQuery.isLoading} isError={adminSummaryQuery.isError} onUsers={() => setActiveView('utilisateurs')} onActivity={() => setActiveView('observabilite')} onTransfers={() => setActiveView('collecteurs')} />}
+      {isDeveloper && <DeveloperHealthPanel data={developerHealthQuery.data} isLoading={developerHealthQuery.isLoading} isError={developerHealthQuery.isError} onOpen={() => setActiveView('developer')} />}
+
       {statsQuery.isLoading ? <DashboardSkeleton /> : (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <MetricCard icon={<Wallet size={20} />} title={month === 'all' ? 'Collecte annuelle' : 'Collecte du mois'} value={stats?.totalCollectedPeriod ?? 0} formatter={formatAmount} color="#1A6B1A" onClick={() => setActiveView('contributions')} />
-          <MetricCard icon={<TrendingUp size={20} />} title="Contributions confirmées" value={stats?.totalConfirmedContributions ?? 0} color="#D4A900" iconTextColor="#052005" onClick={() => setActiveView('statistiques')} />
-          <MetricCard icon={<CheckCircle2 size={20} />} title="Taux de confirmation" value={stats?.globalConfirmationRate ?? 0} suffix="%" color="#2563EB" onClick={() => setActiveView('validations')} />
+          <MetricCard icon={<TrendingUp size={20} />} title="Paiements confirmés" value={stats?.totalConfirmedContributions ?? 0} color="#D4A900" iconTextColor="#052005" onClick={() => setActiveView('contributions')} />
+          <MetricCard icon={<CheckCircle2 size={20} />} title="À valider" value={stats?.pendingConfirmations ?? 0} color="#2563EB" onClick={() => setActiveView('validations')} />
           <MetricCard icon={<AlertTriangle size={20} />} title="Litiges actifs" value={stats?.litiges ?? 0} color="#DC2626" onClick={() => setActiveView('litiges')} />
         </div>
       )}
+
+      {canSeeAnnexes && <AnnexesPanel data={annexesQuery.data ?? []} isLoading={annexesQuery.isLoading} isError={annexesQuery.isError} onOpen={lieu => { setMembreLieuFilter(lieu); setActiveView('membres') }} onManage={() => setActiveView('membres')} />}
+
+      {canSeeObjectives && <ObjectivesPanel data={objectivesQuery.data} isLoading={objectivesQuery.isLoading} isError={objectivesQuery.isError} onOpenRubrique={code => { useAppStore.getState().setRubriqueSearchFilter(code); setActiveView('rubriques') }} />}
 
       <div className="grid grid-cols-1 gap-4 md:gap-6 xl:grid-cols-[2fr_1fr]">
         <Panel title="Collectes mensuelles">
@@ -127,12 +172,12 @@ export function Dashboard() {
             <>
               <ResponsiveContainer width="100%" height={240}>
                 {chartMode === 'montants' ? (
-                  <AreaChart data={monthlyData}>
+                  <AreaChart data={monthlyData} onClick={() => setActiveView('contributions')}>
                     <defs><linearGradient id="amountFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#1A6B1A" stopOpacity={0.3} /><stop offset="100%" stopColor="#1A6B1A" stopOpacity={0.02} /></linearGradient></defs>
                     <CartesianGrid strokeDasharray="3 3" stroke="#E5E7EB" /><XAxis dataKey="label" interval={1} tick={{ fontSize: 11 }} axisLine={false} tickLine={false} /><YAxis hide /><Tooltip content={<MoneyTooltip />} /><Area type="monotone" dataKey="total" stroke="#1A6B1A" strokeWidth={3} fill="url(#amountFill)" />
                   </AreaChart>
                 ) : (
-                  <BarChart data={monthlyData}>
+                  <BarChart data={monthlyData} onClick={() => setActiveView('contributions')}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#E5E7EB" /><XAxis dataKey="label" interval={1} tick={{ fontSize: 11 }} axisLine={false} tickLine={false} /><YAxis hide domain={[0, 100]} /><Tooltip content={<RateTooltip />} />
                     <Bar dataKey="confirmationRate" radius={[8, 8, 0, 0]}>{monthlyData.map(item => <Cell key={item.month} fill={item.confirmationRate >= 80 ? '#1A6B1A' : item.confirmationRate >= 50 ? '#F59E0B' : '#DC2626'} />)}</Bar>
                   </BarChart>
@@ -146,7 +191,7 @@ export function Dashboard() {
         <Panel title="Répartition des paiements">
           {(stats?.modePaiementStats?.length ?? 0) === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Aucune contribution confirmée" /> : (
             <div>
-              <ResponsiveContainer width="100%" height={190}><PieChart><Pie data={stats?.modePaiementStats ?? []} dataKey="count" nameKey="modePaiement" innerRadius={50} outerRadius={78} paddingAngle={3}>{(stats?.modePaiementStats ?? []).map(item => <Cell key={item.modePaiement} fill={MODE_COLORS[item.modePaiement]} />)}</Pie><Tooltip content={<ModeTooltip />} /></PieChart></ResponsiveContainer>
+              <ResponsiveContainer width="100%" height={190}><PieChart onClick={() => setActiveView('contributions')}><Pie data={stats?.modePaiementStats ?? []} dataKey="count" nameKey="modePaiement" innerRadius={50} outerRadius={78} paddingAngle={3}>{(stats?.modePaiementStats ?? []).map(item => <Cell key={item.modePaiement} fill={MODE_COLORS[item.modePaiement]} />)}</Pie><Tooltip content={<ModeTooltip />} /></PieChart></ResponsiveContainer>
               <div className="space-y-2">{(stats?.modePaiementStats ?? []).slice(0, 4).map(item => <div key={item.modePaiement} className="flex items-center justify-between text-sm"><span className="flex items-center gap-2 text-slate-600"><i className="h-2.5 w-2.5 rounded-full" style={{ background: MODE_COLORS[item.modePaiement] }} />{MODE_PAIEMENT_LABELS[item.modePaiement]}</span><strong className="text-[#0F4A0F]">{item.count} ({item.share} %)</strong></div>)}</div>
             </div>
           )}
@@ -167,7 +212,7 @@ export function Dashboard() {
                 <button
                   key={item.collecteurId}
                   type="button"
-                  onClick={() => navigateToNotification({ targetView: 'journal', targetId: item.collecteurId })}
+                  onClick={() => setActiveView('collecteurs')}
                   className="flex w-full items-center gap-3 rounded-xl border border-slate-100 p-3 text-left transition hover:border-green-300 hover:bg-green-50"
                 >
                   <Avatar name={item.collecteurName} size="sm" />
@@ -185,22 +230,15 @@ export function Dashboard() {
         </Panel>
       )}
 
-      <div className="grid grid-cols-1 gap-4 md:gap-6 xl:grid-cols-3">
-        <Panel title="Top contributeurs">
-          {(stats?.topContributors?.length ?? 0) === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Aucun contributeur confirmé" /> : <div className="space-y-2">{(stats?.topContributors ?? []).map((item, index) => <button key={item.membreId} type="button" onClick={() => setActiveView('contributions')} className="flex w-full items-center gap-3 rounded-xl border border-slate-100 p-3 text-left transition hover:border-green-300 hover:bg-green-50"><Avatar name={item.fullName} src={item.photoUrl} size="sm" /><span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold text-slate-800">{item.fullName}</span><span className="text-xs text-slate-400">#{index + 1} · {item.count} contribution(s)</span></span><strong className="text-sm text-[#1A6B1A]">{formatAmount(item.total)}</strong></button>)}</div>}
-        </Panel>
-
+      <div className="grid grid-cols-1 gap-4 md:gap-6 xl:grid-cols-2">
         <Panel title="Taux par rubrique">
-          {(stats?.contributionRates?.length ?? 0) === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Aucune rubrique active" /> : <div className="space-y-4">{(stats?.contributionRates ?? []).map(item => <button key={item.rubriqueId} onClick={() => setActiveView('rubriques')} className="w-full text-left"><div className="mb-1 flex justify-between text-xs"><strong className="text-slate-700">{item.code}</strong><span>{item.rate == null ? 'Libre' : `${item.rate} %`}</span></div><Progress percent={Math.min(100, item.rate ?? 0)} showInfo={false} strokeColor={(item.rate ?? 0) >= 80 ? '#1A6B1A' : (item.rate ?? 0) >= 50 ? '#F5C400' : '#EF4444'} /><div className="flex justify-between text-[11px] text-slate-400"><span>{formatAmount(item.total)}</span><span>{item.count} paiement(s)</span></div></button>)}</div>}
+          {(stats?.contributionRates?.length ?? 0) === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Aucune rubrique active" /> : <div className="space-y-4">{(stats?.contributionRates ?? []).map(item => <button key={item.rubriqueId} onClick={() => { useAppStore.getState().setRubriqueSearchFilter(item.code); setActiveView('rubriques') }} className="w-full text-left"><div className="mb-1 flex justify-between text-xs"><strong className="text-slate-700">{item.code}</strong><span>{item.rate == null ? 'Libre' : `${item.rate} %`}</span></div><Progress percent={Math.min(100, item.rate ?? 0)} showInfo={false} strokeColor={(item.rate ?? 0) >= 80 ? '#1A6B1A' : (item.rate ?? 0) >= 50 ? '#F5C400' : '#EF4444'} /><div className="flex justify-between text-[11px] text-slate-400"><span>{formatAmount(item.total)}</span><span>{item.count} paiement(s)</span></div></button>)}</div>}
         </Panel>
 
-        <div className="space-y-5">
-          <Panel title="Actions rapides"><div className="grid grid-cols-2 gap-2">{[
+        <Panel title="Actions rapides"><div className="grid grid-cols-2 gap-2">{[
             { icon: Users, label: 'Nouveau membre', view: 'membres' }, { icon: CreditCard, label: 'Enregistrer', view: 'contributions' },
             { icon: CheckCircle2, label: 'Valider', view: 'validations' }, { icon: FileText, label: 'Rapport', view: 'rapports' },
           ].map(action => <Button key={action.label} block className="h-auto py-3" onClick={() => setActiveView(action.view)}><span className="flex flex-col items-center gap-1"><action.icon size={17} /><small>{action.label}</small></span></Button>)}</div></Panel>
-          <Card variant="borderless" styles={{ body: { background: '#0F4A0F', color: '#fff' } }}><div className="flex items-center gap-2 text-xs text-white/60"><Crown size={15} className="text-[#F5C400]" /> Grand contributeur {year}</div><div className="mt-2 truncate text-xl font-semibold text-white">{stats?.topContributor?.fullName ?? 'Aucun'}</div><div className="text-sm font-bold text-[#F5C400]">{formatAmount(stats?.topContributor?.total ?? 0)}</div></Card>
-        </div>
       </div>
 
     </motion.div>
@@ -262,4 +300,51 @@ function ModeTooltip({ active, payload }: { active?: boolean; payload?: Array<{ 
   if (!active || !payload?.length) return null
   const item = payload[0].payload
   return <div className="rounded-xl border border-slate-100 bg-white px-4 py-3 shadow-xl"><p className="text-xs text-slate-500">{MODE_PAIEMENT_LABELS[item.modePaiement]}</p><strong className="block text-sm text-[#1A6B1A]">{item.count} contribution(s)</strong><span className="text-xs text-slate-400">{formatAmount(item.total)} · {item.share} %</span></div>
+}
+
+function AnnexesPanel({ data, isLoading, isError, onOpen, onManage }: { data: AnnexSummary[]; isLoading: boolean; isError: boolean; onOpen: (lieu: string) => void; onManage: () => void }) {
+  return <Panel title="Membres par lieu de culte" extra={<Button type="link" onClick={onManage}>Gérer les affectations</Button>}>
+    {isError ? <Alert type="error" showIcon message="Les effectifs par lieu de culte n’ont pas pu être chargés." /> : isLoading ? <Skeleton active paragraph={{ rows: 3 }} /> : <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
+      {data.map(item => <button key={item.lieu} type="button" onClick={() => onOpen(item.lieu)} className="rounded-xl border border-slate-200 p-4 text-left transition hover:border-green-500 hover:bg-green-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-green-700">
+        <span className="flex items-center gap-2 text-sm font-semibold text-slate-700"><Building2 size={16} className="text-green-700" />{GROUPE_LABELS[item.lieu] ?? item.lieu}</span>
+        <strong className="mt-2 block text-2xl text-[#0F4A0F]">{item.membres}</strong><span className="text-xs text-slate-500">membre(s) actif(s) · ouvrir la liste</span>
+      </button>)}
+    </div>}
+  </Panel>
+}
+
+function ObjectivesPanel({ data, isLoading, isError, onOpenRubrique }: { data?: FinancialObjectives; isLoading: boolean; isError: boolean; onOpenRubrique: (code: string) => void }) {
+  return <Panel title={`Objectif financier ${data?.year ?? new Date().getFullYear()}`}>
+    {isError ? <Alert type="error" showIcon message="Les objectifs financiers ne sont pas disponibles." /> : isLoading ? <Skeleton active paragraph={{ rows: 4 }} /> : !data?.items.length ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Aucun objectif financier défini pour cet exercice" /> : <>
+      <button type="button" onClick={() => onOpenRubrique('')} className="mb-4 flex w-full items-center justify-between rounded-xl bg-green-50 p-4 text-left hover:bg-green-100"><span><span className="block text-xs text-slate-500">Réalisation générale</span><strong className="text-lg text-[#0F4A0F]">{formatAmount(data.collected)} / {formatAmount(data.target)}</strong></span><span className="text-2xl font-bold text-green-800">{data.percent} %</span></button>
+      <div className="space-y-3">{data.items.map(item => <button key={item.id} type="button" onClick={() => onOpenRubrique(item.code)} className="w-full rounded-lg p-2 text-left hover:bg-slate-50"><div className="mb-1 flex justify-between gap-3 text-sm"><strong className="truncate">{item.title}</strong><span className="shrink-0 font-semibold">{item.percent}%</span></div><Progress percent={Math.min(100, item.percent)} showInfo={false} strokeColor="#1A6B1A" /><div className="flex justify-between text-xs text-slate-500"><span>{item.code}</span><span>{formatAmount(item.collected)} / {formatAmount(item.targetAmount)}</span></div></button>)}</div>
+    </>}
+  </Panel>
+}
+
+function AdminOverviewPanel({ data, isLoading, isError, onUsers, onActivity, onTransfers }: { data?: AdminSummary; isLoading: boolean; isError: boolean; onUsers: () => void; onActivity: () => void; onTransfers: () => void }) {
+  if (isError) return <Alert type="error" showIcon message="La synthèse d’administration n’a pas pu être chargée." />
+  if (isLoading) return <Card><Skeleton active paragraph={{ rows: 3 }} /></Card>
+  const stats = [
+    { label: 'Utilisateurs actifs', value: data?.activeUsers ?? 0, action: onUsers, icon: Users },
+    { label: 'Connectés récemment', value: data?.onlineUsers ?? 0, action: onUsers, icon: CheckCircle2 },
+    { label: 'Comptes inactifs', value: data?.inactiveUsers ?? 0, action: onUsers, icon: ShieldAlert },
+    { label: 'Transferts annulés cette année', value: data?.cancelledTransfers ?? 0, action: onTransfers, icon: Wallet },
+  ]
+  return <Panel title="Vue générale · Administration" extra={<Button type="link" onClick={onActivity}>Journal d’audit</Button>}>
+    <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">{stats.map(item => <button key={item.label} type="button" onClick={item.action} className="rounded-xl border border-slate-200 p-4 text-left hover:border-green-400 hover:bg-green-50"><item.icon size={18} className="text-green-700" /><strong className="mt-2 block text-2xl text-slate-900">{item.value}</strong><span className="text-xs text-slate-500">{item.label}</span></button>)}</div>
+    <div className="mt-4 border-t pt-3"><h3 className="mb-2 text-sm font-semibold">Dernières actions</h3>{data?.recentActions.length ? <div className="space-y-2">{data.recentActions.slice(0, 5).map(item => <button key={item.id} type="button" onClick={onActivity} className="flex w-full flex-wrap items-center justify-between gap-2 rounded-lg px-2 py-2 text-left hover:bg-slate-50"><span className="text-sm"><strong>{item.userName}</strong> · {item.action} {item.entityType}</span><time className="text-xs text-slate-500">{formatDateTime(item.createdAt)}</time></button>)}</div> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Aucune action récente" />}</div>
+    <Button className="mt-3" onClick={onUsers}>Gérer les comptes utilisateurs</Button>
+  </Panel>
+}
+
+function DeveloperHealthPanel({ data, isLoading, isError, onOpen }: { data?: DeveloperHealth; isLoading: boolean; isError: boolean; onOpen: () => void }) {
+  const labels: Record<string, string> = { api: 'API', database: 'Base de données', redis: 'Redis' }
+  return <Panel title="État des services système" extra={<Button type="link" onClick={onOpen}>Observabilité</Button>}>
+    {isError ? <Alert type="error" showIcon message="Impossible de vérifier les services. Consultez les journaux de l’API." /> : isLoading ? <Skeleton active paragraph={{ rows: 3 }} /> : <>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">{Object.entries(data?.services ?? {}).map(([key, status]) => <div key={key} className={`flex items-center justify-between rounded-xl border p-3 ${status === 'ok' ? 'border-green-200 bg-green-50' : 'border-red-200 bg-red-50'}`}><span className="flex items-center gap-2 text-sm font-medium"><Server size={16} />{labels[key] ?? key}</span><Tag color={status === 'ok' ? 'success' : 'error'}>{status === 'ok' ? 'Opérationnel' : 'Erreur'}</Tag></div>)}</div>
+      <p className="mt-2 text-xs text-slate-500">Vérifié {data?.checkedAt ? formatDateTime(data.checkedAt) : '—'} · Les erreurs récentes sont gardées en mémoire depuis le dernier redémarrage de l’API.</p>
+      <div className="mt-3 border-t pt-3"><h3 className="mb-2 flex items-center gap-2 text-sm font-semibold"><Database size={15} />Erreurs API récentes</h3>{data?.recentErrors.length ? <div className="space-y-2">{data.recentErrors.map(item => <button key={item.id} type="button" onClick={onOpen} className="w-full rounded-lg border border-red-100 bg-red-50 p-3 text-left hover:border-red-300"><div className="flex flex-wrap justify-between gap-2 text-xs"><strong>{item.method} {item.path} · HTTP {item.statusCode}</strong><time>{formatDateTime(item.occurredAt)}</time></div><p className="mt-1 text-sm">{item.message}</p><span className="text-xs text-slate-500">{item.code} · ouvrir l’observabilité</span></button>)}</div> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Aucune erreur serveur récente observée" />}</div>
+    </>}
+  </Panel>
 }

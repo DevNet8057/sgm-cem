@@ -26,6 +26,10 @@ interface AppState {
   removeToast: (id: string) => void
   pendingTransfersCount: number
   setPendingTransfersCount: (count: number) => void
+  membreLieuFilter: string | null
+  setMembreLieuFilter: (lieu: string | null) => void
+  rubriqueSearchFilter: string | null
+  setRubriqueSearchFilter: (search: string | null) => void
   // Redirection contextuelle au clic sur une notification (voir Notification.targetView/targetId).
   // Un seul mécanisme générique consommé par les vues via le hook useFocusHighlight —
   // pas de logique par type de notification à maintenir côté frontend.
@@ -66,6 +70,10 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   pendingTransfersCount: 0,
   setPendingTransfersCount: (count) => set({ pendingTransfersCount: count }),
+  membreLieuFilter: null,
+  setMembreLieuFilter: (lieu) => set({ membreLieuFilter: lieu }),
+  rubriqueSearchFilter: null,
+  setRubriqueSearchFilter: (search) => set({ rubriqueSearchFilter: search }),
 
   focusTarget: null,
   navigateToNotification: (n) => {

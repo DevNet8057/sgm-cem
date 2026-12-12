@@ -157,7 +157,68 @@ router.patch('/:id/toggle-active', authenticate, requireRole('ADMIN', 'DEVELOPER
     select: { id: true, isActive: true, fullName: true },
   })
 
+  if (!updated.isActive) {
+    await prisma.userSession.deleteMany({ where: { userId: id } })
+    disconnectUserSockets(id)
+  }
+  await prisma.auditLog.create({
+    data: {
+      userId: req.user!.userId,
+      userName: req.user!.email,
+      action: 'UPDATE',
+      entityType: 'User',
+      entityId: id,
+      details: { action: updated.isActive ? 'account_unblocked' : 'account_blocked' },
+    },
+  })
+
   res.json({ success: true, data: updated })
+})
+
+router.delete('/:id', authenticate, requireRole('ADMIN', 'DEVELOPER'), async (req, res) => {
+  const id = String(req.params.id)
+  if (id === req.user!.userId) throw new AppError('BUSINESS_RULE', 'Vous ne pouvez pas supprimer votre propre compte', 400)
+  const target = await prisma.user.findUnique({ where: { id }, select: { id: true, role: true, fullName: true } })
+  if (!target) throw new AppError('NOT_FOUND', 'Utilisateur introuvable', 404)
+  assertCanManageTarget(req.user!.role, target.role)
+
+  const [member, contributions, confirmedContributions, rubriques, publicCollectes, commissions, auditLogs, notifications, documents, transfers, deposits, subscriptions, activitySessions, configChanges, configHistory] = await Promise.all([
+    prisma.membre.count({ where: { userId: id } }),
+    prisma.contribution.count({ where: { collecteurId: id } }),
+    prisma.contribution.count({ where: { confirmedById: id } }),
+    prisma.rubrique.count({ where: { createdById: id } }),
+    prisma.collectePublique.count({ where: { createdById: id } }),
+    prisma.commission.count({ where: { responsableId: id } }),
+    prisma.auditLog.count({ where: { userId: id } }),
+    prisma.notification.count({ where: { userId: id } }),
+    prisma.document.count({ where: { uploadedById: id } }),
+    prisma.fundsTransfer.count({ where: { OR: [{ senderId: id }, { receiverId: id }] } }),
+    prisma.bankDeposit.count({ where: { depositedById: id } }),
+    prisma.pushSubscription.count({ where: { userId: id } }),
+    prisma.activitySession.count({ where: { userId: id } }),
+    prisma.systemConfig.count({ where: { updatedBy: id } }),
+    prisma.systemConfigHistory.count({ where: { changedBy: id } }),
+  ])
+  if (member + contributions + confirmedContributions + rubriques + publicCollectes + commissions + auditLogs + notifications + documents + transfers + deposits + subscriptions + activitySessions + configChanges + configHistory > 0) {
+    throw new AppError('BUSINESS_RULE', 'Ce compte possède un historique ou des données liées. Désactivez-le pour conserver la traçabilité.', 409)
+  }
+
+  await prisma.$transaction(async tx => {
+    await tx.userSession.deleteMany({ where: { userId: id } })
+    await tx.user.delete({ where: { id } })
+    await tx.auditLog.create({
+      data: {
+        userId: req.user!.userId,
+        userName: req.user!.email,
+        action: 'DELETE',
+        entityType: 'User',
+        entityId: id,
+        details: { action: 'account_deleted', targetName: target.fullName, targetRole: target.role },
+      },
+    })
+  })
+  disconnectUserSockets(id)
+  res.json({ success: true, data: { id, deleted: true } })
 })
 
 // ── Reset password (ADMIN only) ───────────────────────────────────────

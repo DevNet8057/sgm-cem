@@ -77,6 +77,7 @@ export default function AppPage() {
   if (user?.role === 'COLLECTEUR') {
     switch (activeView) {
       case 'dashboard':     return <DashboardCollecteur />
+      case 'mes-contributions': return <MesContributions />
       case 'contributions': return <Contributions />
       case 'collecteurs':   return <Collecteurs />
       case 'validations':   return <Validations />
@@ -91,6 +92,7 @@ export default function AppPage() {
   // Vues avec contrôle d'accès par niveau
   switch (activeView) {
     case 'dashboard':            return <Dashboard />
+    case 'mes-contributions':    return level >= 1 ? <MesContributions /> : <AccessDenied />
     case 'rubriques':            return level >= 1 ? <Rubriques />  : <AccessDenied />
     case 'contributions':        return level >= 2 ? <Contributions /> : <AccessDenied />
     case 'membres':              return level >= 2 ? <Membres />    : <AccessDenied />

@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from "express";
 import { ZodError } from "zod";
+import { recordSystemError } from '../services/system-events.service'
 
 export class AppError extends Error {
   constructor(
@@ -38,6 +39,7 @@ export function errorHandler(
   }
 
   if (err instanceof AppError) {
+    if (err.statusCode >= 500) recordSystemError({ method: _req.method, path: _req.path, statusCode: err.statusCode, code: err.code, message: err.message })
     res.status(err.statusCode).json({
       success: false,
       error: {
@@ -64,6 +66,9 @@ export function errorHandler(
   }
 
   if (err instanceof Error) {
+    // Ne persister que des métadonnées sûres : le message brut peut contenir
+    // une requête SQL, une valeur métier ou une donnée personnelle.
+    recordSystemError({ method: _req.method, path: _req.path, statusCode: 500, code: 'SERVER_ERROR', message: 'Erreur interne serveur.' })
     console.error("Application Error:", {
       name: err.name,
       message: err.message,
