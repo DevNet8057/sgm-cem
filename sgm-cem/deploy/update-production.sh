@@ -4,7 +4,7 @@ set -Eeuo pipefail
 umask 077
 APP_DIR=/srv/sgm-cem/sgm-cem
 REPO_DIR=/srv/sgm-cem
-ORIGIN=${SGM_PUBLIC_ORIGIN:-https://sgm-cem.16-16-63-155.sslip.io}
+ORIGIN=${SGM_PUBLIC_ORIGIN:-https://sgm-cem.16-170-15-97.sslip.io}
 origin_valide() {
   local valeur=$1 hote port
   local octet_pattern='(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])'
