@@ -78,6 +78,14 @@ async function main() {
       })
     }
   }
+  const adminMember = await prisma.user.findFirst({ where: { role: { in: ['DEVELOPER', 'ADMIN'] } } })
+  if (adminMember) {
+    await makeMembre(adminMember.id, adminMember.memberId, {
+      categorie: 'MCE_EN_SERVICE', groupe: 'TEMPLE', statut: 'EN_SUIVI',
+      profilFinancier: 'TRAVAILLEUR', phone: adminMember.phone ?? undefined,
+      email: adminMember.email,
+    })
+  }
   console.log(`   ✅ Admin: ${adminEmail}`)
 
   // ── 2. Paramètres système ────────────────────────────────────────────

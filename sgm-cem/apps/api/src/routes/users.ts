@@ -42,6 +42,11 @@ router.post('/', authenticate, requireRole('ADMIN', 'DEVELOPER'), async (req, re
     phone:     z.string().optional(),
     role:      z.enum(['ADMIN', 'TRESORIER', 'RESPONSABLE', 'ADJOINT_RESPONSABLE', 'COLLECTEUR', 'MEMBRE']),
     password:  z.string().min(8).optional(),
+    categorie: z.enum(['MCE_EN_SERVICE', 'ENFANTS', 'DIASPORA']).default('MCE_EN_SERVICE'),
+    groupe: z.enum(['TEMPLE', 'MVOG_BETSI', 'BISCUITERIE', 'OBILI', 'SCIENCES', 'POLYTECHNIQUE']).default('TEMPLE'),
+    statut: z.enum(['EN_OBSERVATION', 'EN_SUIVI', 'FIN_DE_SUIVI', 'DIASPORA']).default('EN_SUIVI'),
+    profilFinancier: z.enum(['TRAVAILLEUR', 'ETUDIANT', 'COUPLE']).default('TRAVAILLEUR'),
+    profession: z.string().optional(),
   })
   const data = schema.parse(req.body)
   const fullName = `${data.firstName} ${data.lastName}`
@@ -54,7 +59,7 @@ router.post('/', authenticate, requireRole('ADMIN', 'DEVELOPER'), async (req, re
 
   const user = await prisma.$transaction(async tx => {
     const [memberId] = await reserveMemberIds(tx, 1)
-    return tx.user.create({
+    const createdUser = await tx.user.create({
       data: {
         firstName: data.firstName,
         lastName: data.lastName,
@@ -73,6 +78,21 @@ router.post('/', authenticate, requireRole('ADMIN', 'DEVELOPER'), async (req, re
         mustChangePassword: true, createdAt: true,
       },
     })
+    await tx.membre.create({
+      data: {
+        userId: createdUser.id,
+        memberId,
+        categorie: data.categorie,
+        groupe: data.groupe,
+        statut: data.statut,
+        profilFinancier: data.profilFinancier,
+        profession: data.profession,
+        phone: data.phone ?? null,
+        email: data.email,
+        isActive: true,
+      },
+    })
+    return createdUser
   })
 
   await prisma.auditLog.create({
@@ -117,14 +137,32 @@ router.patch('/:id', authenticate, requireRole('ADMIN', 'DEVELOPER'), async (req
     update.fullName = `${first} ${last}`
   }
 
-  const updated = await prisma.user.update({
-    where: { id },
-    data: update,
-    select: {
-      id: true, memberId: true, firstName: true, lastName: true,
-      fullName: true, email: true, role: true, isActive: true,
-      mustChangePassword: true,
-    },
+  const updated = await prisma.$transaction(async tx => {
+    const result = await tx.user.update({
+      where: { id },
+      data: update,
+      select: {
+        id: true, memberId: true, firstName: true, lastName: true,
+        fullName: true, email: true, phone: true, role: true, isActive: true,
+        mustChangePassword: true,
+      },
+    })
+    await tx.membre.upsert({
+      where: { userId: id },
+      update: { email: result.email, phone: result.phone },
+      create: {
+        userId: id,
+        memberId: result.memberId,
+        categorie: 'MCE_EN_SERVICE',
+        groupe: 'TEMPLE',
+        statut: 'EN_SUIVI',
+        profilFinancier: 'TRAVAILLEUR',
+        email: result.email,
+        phone: result.phone,
+        isActive: result.isActive,
+      },
+    })
+    return result
   })
 
   await prisma.auditLog.create({
