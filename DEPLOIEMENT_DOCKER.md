@@ -18,6 +18,25 @@ docker compose up -d --build  # redéployer après modification du code
 - Les données vivent dans les volumes `pgdata` (PostgreSQL) et `redisdata`.
   `docker compose down` les préserve ; `down -v` les **détruit** (jamais sans accord explicite).
 
+## Lancement local raccordé à la base du VPS
+
+Sur le poste Windows configuré pour SGM-CEM, lancer l'application avec :
+
+```powershell
+cd sgm-cem
+.\lancement-local.ps1 start
+```
+
+Le script crée un tunnel SSH vers PostgreSQL privé du VPS, vérifie la connexion,
+puis démarre l'API et le web sur `http://localhost:3300` et `http://localhost:3301`.
+Le mot de passe PostgreSQL est lu via SSH et transmis à l'API en mémoire; il n'est
+pas écrit dans le dépôt. Arrêt : `.\lancement-local.ps1 stop`.
+
+La surcharge `docker-compose.override.yml` exclut PostgreSQL local du démarrage
+Compose et refuse de démarrer l'API sans `SGM_CEM_REMOTE_DATABASE_URL`. Toute
+action faite depuis cette interface locale agit donc sur les données du VPS.
+Ne pas y créer de paiement réel pendant les vérifications.
+
 ## Architecture conteneurisée
 
 | Service  | Image                | Port | Rôle |

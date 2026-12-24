@@ -4,6 +4,7 @@ import { PrismaClient } from '@prisma/client'
 import { sendEmail, sendEmailWithPdfAttachment } from './email'
 import { getConfig, getConfigBool } from './config.service'
 import { sendPushToUser } from './push.service'
+import { buildOtpTemplatePayload, buildUtilityTemplatePayload, hasAcceptedWhatsAppMessage } from './whatsapp-payload'
 
 const prisma = new PrismaClient()
 
@@ -63,16 +64,55 @@ export async function sendWhatsApp(phone: string, message: string): Promise<bool
     if (!getConfigBool('WHATSAPP_ENABLED', true)) { console.log('[WhatsApp] Désactivé via WHATSAPP_ENABLED'); return false }
     const apiKey = getConfig('DIALOG360_API_KEY')
     if (!apiKey) { console.warn('[WhatsApp] DIALOG360_API_KEY non configuree — message non envoye'); return false }
+    const templateName = getConfig('DIALOG360_UTILITY_TEMPLATE_NAME') ?? 'sgm_cem_notification'
     const normalized = normalizePhoneDigits(phone)
-    const resp = await axios.post('https://waba.360dialog.io/v1/messages',
-      { messaging_product: 'whatsapp', to: normalized, type: 'text', text: { body: message } },
+    const resp = await axios.post('https://waba-v2.360dialog.io/messages',
+      buildUtilityTemplatePayload(normalized, message, {
+        name: templateName,
+        language: getConfig('DIALOG360_TEMPLATE_LANGUAGE') ?? 'fr',
+      }),
       { headers: { 'D360-API-KEY': apiKey, 'Content-Type': 'application/json' } }
     )
-    if (resp.data?.errors?.length) { console.error('[WhatsApp] erreurs API:', resp.data.errors); return false }
+    const messageId = resp.data?.messages?.[0]?.id
+    if (!hasAcceptedWhatsAppMessage(resp.data)) {
+      console.error('[WhatsApp] Le fournisseur n’a pas accepté le message', resp.data?.error ?? resp.data)
+      return false
+    }
+    console.info(`[WhatsApp] Message accepté par 360dialog (${messageId})`)
     return true
   } catch (e) {
     if (axios.isAxiosError(e)) console.error('[WhatsApp]', e.response?.status, e.response?.data ?? e.message)
     else console.error('[WhatsApp]', e)
+    return false
+  }
+}
+
+/** Envoie un code avec un modèle d'authentification WhatsApp approuvé. */
+export async function sendWhatsAppOtp(phone: string, code: string): Promise<boolean> {
+  try {
+    if (!getConfigBool('WHATSAPP_ENABLED', true)) { console.log('[WhatsApp OTP] Désactivé via WHATSAPP_ENABLED'); return false }
+    const apiKey = getConfig('DIALOG360_API_KEY')
+    if (!apiKey) { console.warn('[WhatsApp OTP] DIALOG360_API_KEY non configurée'); return false }
+    const templateName = getConfig('DIALOG360_OTP_TEMPLATE_NAME') ?? 'sgm_cem_login_otp'
+
+    const normalized = normalizePhoneDigits(phone)
+    const resp = await axios.post('https://waba-v2.360dialog.io/messages',
+      buildOtpTemplatePayload(normalized, code, {
+        name: templateName,
+        language: getConfig('DIALOG360_TEMPLATE_LANGUAGE') ?? 'fr',
+      }),
+      { headers: { 'D360-API-KEY': apiKey, 'Content-Type': 'application/json' } }
+    )
+    const messageId = resp.data?.messages?.[0]?.id
+    if (!hasAcceptedWhatsAppMessage(resp.data)) {
+      console.error('[WhatsApp OTP] Le fournisseur n’a pas accepté le message', resp.data?.error ?? resp.data)
+      return false
+    }
+    console.info(`[WhatsApp OTP] Message accepté par 360dialog (${messageId})`)
+    return true
+  } catch (e) {
+    if (axios.isAxiosError(e)) console.error('[WhatsApp OTP]', e.response?.status, e.response?.data ?? e.message)
+    else console.error('[WhatsApp OTP]', e)
     return false
   }
 }
@@ -95,12 +135,17 @@ export async function sendWhatsAppDocument(phone: string, pdfUrl: string, captio
       return false
     }
     const normalized = normalizePhoneDigits(phone)
-    const resp = await axios.post('https://waba.360dialog.io/v1/messages',
-      { messaging_product: 'whatsapp', to: normalized, type: 'document',
+    const resp = await axios.post('https://waba-v2.360dialog.io/messages',
+      { messaging_product: 'whatsapp', recipient_type: 'individual', to: normalized, type: 'document',
         document: { link: pdfUrl, caption, filename: 'recu-cem.pdf' } },
       { headers: { 'D360-API-KEY': apiKey, 'Content-Type': 'application/json' } }
     )
-    if (resp.data?.errors?.length) { console.error('[WhatsApp doc] erreurs API:', resp.data.errors); return false }
+    const messageId = resp.data?.messages?.[0]?.id
+    if (!hasAcceptedWhatsAppMessage(resp.data)) {
+      console.error('[WhatsApp doc] Le fournisseur n’a pas accepté le document', resp.data?.error ?? resp.data)
+      return false
+    }
+    console.info(`[WhatsApp doc] Document accepté par 360dialog (${messageId})`)
     return true
   } catch (e) {
     if (axios.isAxiosError(e)) console.error('[WhatsApp doc]', e.response?.status, e.response?.data ?? e.message)

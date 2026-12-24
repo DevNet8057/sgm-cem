@@ -165,7 +165,7 @@ async function bootstrap(): Promise<void> {
   startActivityRetentionJob()
   const server = http.createServer(app)
   initSocketIO(server)
-  server.listen(Number(PORT), () => {
+  server.listen({ port: Number(PORT), host: process.env.API_HOST }, () => {
     console.log(`✅ SGM-CEM API running on port ${PORT}`)
   })
   schedulePaymentReconciliation()

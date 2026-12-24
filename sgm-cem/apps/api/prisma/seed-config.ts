@@ -118,6 +118,21 @@ const initialConfigs: SeedConf[] = [
 
   // ── Section F — Notifications ────────────────────────────────────────
   { key: 'WHATSAPP_ENABLED', category: 'NOTIFICATIONS', label: 'WhatsApp activé', defaultValue: 'true' },
+  {
+    key: 'DIALOG360_OTP_TEMPLATE_NAME', category: 'NOTIFICATIONS', label: 'WhatsApp — modèle OTP',
+    description: 'Nom exact du modèle AUTHENTICATION approuvé dans Meta/360dialog (bouton Copy Code).',
+    defaultValue: 'sgm_cem_login_otp',
+  },
+  {
+    key: 'DIALOG360_UTILITY_TEMPLATE_NAME', category: 'NOTIFICATIONS', label: 'WhatsApp — modèle notifications',
+    description: 'Nom exact du modèle UTILITY approuvé. Le corps doit contenir « SGM-CEM : {{1}} ».',
+    defaultValue: 'sgm_cem_notification',
+  },
+  {
+    key: 'DIALOG360_TEMPLATE_LANGUAGE', category: 'NOTIFICATIONS', label: 'WhatsApp — langue des modèles',
+    description: 'Code de langue identique à celui défini sur les modèles Meta, par exemple fr.',
+    defaultValue: 'fr',
+  },
   { key: 'SMS_ENABLED', category: 'NOTIFICATIONS', label: 'SMS (Twilio) activé', defaultValue: 'true' },
   { key: 'EMAIL_ENABLED', category: 'NOTIFICATIONS', label: 'Email (SMTP) activé', defaultValue: 'true' },
   { key: 'PUSH_ENABLED', category: 'NOTIFICATIONS', label: 'Notifications push navigateur activées', defaultValue: 'true' },

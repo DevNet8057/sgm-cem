@@ -78,7 +78,7 @@ async function main() {
       })
     }
   }
-  console.log(`   ✅ Admin: ${adminEmail} / ${adminPassword}`)
+  console.log(`   ✅ Admin: ${adminEmail}`)
 
   // ── 2. Paramètres système ────────────────────────────────────────────
   await prisma.systemSettings.upsert({
@@ -455,12 +455,12 @@ async function main() {
 
   console.log('\n✅ Seed terminé avec succès !')
   console.log('\n📋 Comptes de démonstration :')
-  console.log(`   Admin      : ${adminEmail} / ${adminPassword}`)
-  console.log('   Trésorier  : tresorier@cem-melen.cm / ChristEst!2026')
-  console.log('   Responsable: responsable@cem-melen.cm / ChristEst!2026')
-  console.log('   Adjoint    : adjoint@cem-melen.cm / ChristEst!2026')
-  console.log('   Collecteur1: collecteur.temple@cem-melen.cm / ChristEst!2026')
-  console.log('   Collecteur2: collecteur.biscuiterie@cem-melen.cm / ChristEst!2026')
+  console.log(`   Admin      : ${adminEmail}`)
+  console.log('   Trésorier  : tresorier@cem-melen.cm')
+  console.log('   Responsable: responsable@cem-melen.cm')
+  console.log('   Adjoint    : adjoint@cem-melen.cm')
+  console.log('   Collecteur1: collecteur.temple@cem-melen.cm')
+  console.log('   Collecteur2: collecteur.biscuiterie@cem-melen.cm')
   console.log('\n💑 Couples liés :')
   console.log('   Emmanuel Kouma ↔ Cécile Ateba (Temple)')
   console.log('   Alain Zang ↔ Sabine Ondo (Biscuiterie)')

@@ -1,0 +1,28 @@
+services:
+  postgres:
+    # La base de production n'est accessible que par le tunnel SSH géré localement.
+    # Le service PostgreSQL de développement reste exclu de `docker compose up`.
+    profiles: [local-db-manual-only]
+    ports: !override []
+  redis:
+    ports: !override
+      - "127.0.0.1:56379:6379"
+  api:
+    depends_on: !override
+      redis:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: ${SGM_CEM_REMOTE_DATABASE_URL:?Lancer lancement-local.ps1 start ou établir le tunnel SSH et définir SGM_CEM_REMOTE_DATABASE_URL}
+      APP_URL: http://localhost:3300
+      API_URL: http://localhost:3301
+    ports: !override
+      - "127.0.0.1:3301:3001"
+  web:
+    build:
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:3301
+        NEXT_PUBLIC_APP_URL: http://localhost:3300
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:3301
+    ports: !override
+      - "127.0.0.1:3300:3000"

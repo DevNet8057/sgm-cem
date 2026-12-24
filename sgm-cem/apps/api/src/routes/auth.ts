@@ -8,7 +8,7 @@ import { OAuth2Client } from 'google-auth-library'
 import { AppError } from '../middleware/errorHandler'
 import { authenticate } from '../middleware/auth'
 import { getJwtSecret, getRefreshTokenSecret } from '../lib/security'
-import { sendSMS, sendWhatsApp } from '../services/notification'
+import { sendSMS, sendWhatsAppOtp } from '../services/notification'
 import { getConfig } from '../services/config.service'
 import { audit } from '../services/audit.service'
 import { closeActivitySessionForLogout } from '../services/activity-write.service'
@@ -218,19 +218,31 @@ router.post('/otp/request', otpLimiter, async (req, res) => {
     data: { phone: full, code, purpose: 'LOGIN', expiresAt: new Date(Date.now() + 5 * 60 * 1000) },
   })
 
-  const msg = `*SGM-CEM* — Code de connexion : *${code}*\n⏱ Valable 5 minutes.\n🔒 Ne le partagez pas.`
-
   // Envoyer en priorité sur le numéro WhatsApp enregistré, fallback SMS
   const waTarget = user.whatsappPhone ?? user.phone ?? full
-  const waOk = await sendWhatsApp(waTarget, msg)
-  if (!waOk && user.phone) await sendSMS(user.phone, `SGM-CEM - Code: ${code} - Valable 5 min`)
+  const waOk = await sendWhatsAppOtp(waTarget, code)
+  const smsOk = !waOk && user.phone
+    ? await sendSMS(user.phone, `SGM-CEM - Code: ${code} - Valable 5 min`)
+    : false
+
+  // Un code qui n'a été remis par aucun canal ne doit pas rester utilisable.
+  if (!waOk && !smsOk) {
+    await prisma.otpCode.updateMany({
+      where: { phone: full, purpose: 'LOGIN', used: false, code },
+      data: { used: true },
+    })
+    console.warn('[OTP] Aucun canal WhatsApp/SMS n’a accepté le code demandé')
+  }
 
   // En développement, afficher le code dans les logs serveur si les services ne sont pas configurés
   if (process.env.NODE_ENV !== 'production') {
     console.log(`\n📱 [DEV OTP] ${full}  →  Code : ${code}\n`)
   }
 
-  res.json({ success: true, message: 'Code envoyé sur WhatsApp. Vérifiez vos messages.' })
+  res.json({
+    success: true,
+    message: 'Si ce numéro est associé à un compte actif, le code sera envoyé par WhatsApp ou SMS. S’il ne vous parvient pas, vérifiez vos coordonnées ou contactez un responsable.',
+  })
 })
 
 // ── OTP : vérification du code ────────────────────────────────────────
