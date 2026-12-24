@@ -28,7 +28,7 @@ cd sgm-cem
 ```
 
 Le script crée un tunnel SSH vers PostgreSQL privé du VPS, vérifie la connexion,
-puis démarre l'API et le web sur `http://localhost:3300` et `http://localhost:3301`.
+puis démarre le web sur `http://localhost:3005` et l'API sur `http://localhost:3301`.
 Le mot de passe PostgreSQL est lu via SSH et transmis à l'API en mémoire; il n'est
 pas écrit dans le dépôt. Arrêt : `.\lancement-local.ps1 stop`.
 

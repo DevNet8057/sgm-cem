@@ -83,7 +83,7 @@ $encodedPassword = [uri]::EscapeDataString(($remotePassword -join '').Trim())
 $env:DATABASE_URL = "postgresql://postgres:${encodedPassword}@127.0.0.1:${tunnelPort}/sgm_cem"
 $env:REDIS_URL = 'redis://127.0.0.1:56379'
 $env:PORT = '3301'
-$env:APP_URL = 'http://localhost:3300'
+$env:APP_URL = 'http://localhost:3005'
 $env:API_URL = 'http://localhost:3301'
 $env:API_HOST = '127.0.0.1'
 $env:NODE_ENV = 'development'
@@ -108,11 +108,11 @@ if (-not $apiReady) { Stop-ManagedProcess 'api'; throw "L'API locale ne répond 
 # La variable DATABASE_URL de l'API n'est pas transmise à Next.js.
 Remove-Item Env:DATABASE_URL -ErrorAction SilentlyContinue
 $env:NODE_ENV = 'production'
-Start-ManagedProcess 'web' $node @('node_modules/next/dist/bin/next','start','-H','127.0.0.1','-p','3300') (Join-Path $appsRoot 'apps/web')
+Start-ManagedProcess 'web' $node @('node_modules/next/dist/bin/next','start','-H','127.0.0.1','-p','3005') (Join-Path $appsRoot 'apps/web')
 $webReady = $false
 for ($attempt = 0; $attempt -lt 30; $attempt++) {
     try {
-        $response = Invoke-WebRequest -Uri 'http://127.0.0.1:3300/' -UseBasicParsing -TimeoutSec 2
+        $response = Invoke-WebRequest -Uri 'http://127.0.0.1:3005/' -UseBasicParsing -TimeoutSec 2
         if ($response.StatusCode -lt 500) { $webReady = $true; break }
     } catch { Start-Sleep -Seconds 1 }
 }
@@ -120,5 +120,5 @@ if (-not $webReady) { Stop-ManagedProcess 'web'; throw "L'interface web locale n
 Remove-Item Env:REDIS_URL,Env:PORT,Env:APP_URL,Env:API_URL,Env:API_HOST,Env:NODE_ENV -ErrorAction SilentlyContinue
 
 Write-Output 'Application locale démarrée avec PostgreSQL de production via tunnel SSH privé.'
-Write-Output 'Interface : http://localhost:3300'
+Write-Output 'Interface : http://localhost:3005'
 Write-Output 'API : http://localhost:3301/api/health'

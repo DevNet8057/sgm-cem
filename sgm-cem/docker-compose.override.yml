@@ -13,7 +13,7 @@ services:
         condition: service_healthy
     environment:
       DATABASE_URL: ${SGM_CEM_REMOTE_DATABASE_URL:?Lancer lancement-local.ps1 start ou établir le tunnel SSH et définir SGM_CEM_REMOTE_DATABASE_URL}
-      APP_URL: http://localhost:3300
+      APP_URL: http://localhost:3005
       API_URL: http://localhost:3301
     ports: !override
       - "127.0.0.1:3301:3001"
@@ -21,8 +21,8 @@ services:
     build:
       args:
         NEXT_PUBLIC_API_URL: http://localhost:3301
-        NEXT_PUBLIC_APP_URL: http://localhost:3300
+        NEXT_PUBLIC_APP_URL: http://localhost:3005
     environment:
       NEXT_PUBLIC_API_URL: http://localhost:3301
     ports: !override
-      - "127.0.0.1:3300:3000"
+      - "127.0.0.1:3005:3000"
